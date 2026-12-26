@@ -1,5 +1,6 @@
 // The inspector. It does not know how a plan was made; it only looks at the finished rooms, doors and windows.
 import { NEED, SLEEP, OPEN, buildable, touch } from './plan.js';
+import { clash } from './openings.js';
 export const RISE = 2.95, STEPS = 17;
 const area = (r) => r.w * r.h, list = (a) => a.length < 3 ? a.join(' and ') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`;
 
@@ -38,6 +39,8 @@ export function inspect(plan) {
     rule('stairs', true, `The stairs line up and fit (${STEPS} steps of ${Math.round(RISE / STEPS * 1000) / 10} cm)`, !same ? 'The stairs do not line up between floors' : deep < need ? 'The stairs are too short' : '');
   }
   if (plan.car) { const c = plan.car, hit = front && front.side === 'street' && c.y >= plan.h - .1 && front.pos < c.x + c.w && front.pos + front.width > c.x; rule('car', true, 'The car fits and does not block the front door', c.w < 2.7 || c.h < 5 || hit ? 'The car blocks the front door' : ''); }
+  const pair = plan.doors.flatMap((d, i) => plan.doors.slice(i + 1).filter((q) => clash(d, q, plan)).map((q) => [d, q]))[0], nm = (d) => (d.front ? 'the front door' : `the ${by.get(d.into).name.toLowerCase()} door`); rule('doors', false, 'No door hits another door', pair ? `Two doors hit each other: ${nm(pair[0])} and ${nm(pair[1])}` : '');
+  const hallway = plan.doors.filter((d) => d.out && by.get(d.from)?.kind === 'hall').map((d) => by.get(d.into)); check('hallway', false, 'No door swings into the hall, where people walk', hallway, (x) => `Swings into the hall: ${x}`);
   // nicer when true
   const liv = all.find((r) => r.kind === 'living'), kit = all.find((r) => r.kind === 'kitchen'), din = all.find((r) => r.kind === 'dining');
   rule('serve', false, 'The kitchen is next to the dining area', kit && din && touch(kit, din) ? '' : 'The kitchen is not next to the dining area');

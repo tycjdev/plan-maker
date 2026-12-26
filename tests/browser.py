@@ -20,8 +20,20 @@ def plan(b):
     x0 = g.evaluate(f"(()=>{{const w=planMaker.movable().filter(w=>!w.locked);return w.findIndex(x=>x.v&&x.names.some(n=>n.startsWith('Bedroom'))&&x.names.length===2)}})()"); g.locator(f'#paper [data-wall="{x0}"]').focus()
     for _ in range(16): g.keyboard.press('ArrowRight')
     g.wait_for_timeout(300); ok('squeezing a room is noticed', 'fixing' in g.inner_text('#verdict'), g.inner_text('#verdict')); g.screenshot(path=f'{out}/bad.png')
+    g.locator('#choices button').nth(1).click(); g.wait_for_timeout(200)
+    di = g.evaluate(f"{P}.doors.findIndex(d=>d.into&&!d.front&&!d.glass&&{P}.floors[0].find(r=>r.key===d.into).name.startsWith('Bedroom'))"); door = lambda: g.evaluate(f"(d=>[d.hinge,!!d.out,d.pos])({P}.doors[{di}])"); d0 = door(); seen = [tuple(d0[:2])]
+    for k in range(4):
+        q = g.locator(f'#paper [data-door="{di}"] .hold').bounding_box(); g.mouse.click(q['x'] + q['width'] / 2, q['y'] + q['height'] / 2); g.wait_for_timeout(120); seen.append(tuple(door()[:2]))
+        if k == 1: g.screenshot(path=f'{out}/door.png'); ok('swinging into the hall is noticed', 'Swings into the hall' in g.inner_text('#checks'))
+    ok('four swings, then back to the first', len(set(seen)) == 4 and seen[0] == seen[4], seen)
+    q = g.locator(f'#paper [data-door="{di}"] .hold').bounding_box(); x, y = q['x'] + q['width'] / 2, q['y'] + q['height'] / 2; v = q['height'] > q['width']; g.mouse.move(x, y); g.mouse.down()
+    for s in range(1, 7): g.mouse.move(x + (0 if v else s * 8), y + (s * 8 if v else 0))
+    g.mouse.up(); p1 = door()[2]; g.mouse.move(5, 5)
+    if p1 == d0[2]:
+        g.mouse.move(x, y); g.mouse.down(); [g.mouse.move(x - (0 if v else s * 8), y - (s * 8 if v else 0)) for s in range(1, 7)]; g.mouse.up(); p1 = door()[2]
+    ok('a door slides', p1 != d0[2], (d0, p1)); g.click('#undo'); ok('undo moves the door back', door()[2] == d0[2], door())
     g.click('#units'); ok('feet', '′' in g.inner_text('#paper') and g.input_value('#width') == '52', g.input_value('#width')); g.click('#units')
-    for k in (1, 2, 0): g.locator('#choices button').nth(k).click(); g.wait_for_timeout(100); ok('each plan keeps its own state', ('no problems' in g.inner_text('#verdict')) == (k > 0) and (g.locator('#undo').count() == 1) == (k == 0), k)
+    for k in (2, 0): g.locator('#choices button').nth(k).click(); g.wait_for_timeout(100); ok('each plan keeps its own state', ('no problems' in g.inner_text('#verdict')) == (k > 0) and (g.locator('#undo').count() == 1) == (k == 0), k)
     g.close()
 def notes(b):
     g = page(b); g.fill('#text', 'My mom lives with us, four bedrooms and 3 baths on two floors, plot 60 x 80 ft. I love cooking, two cars, a farmhouse look and a swimming pool'); g.click('#note button'); g.wait_for_timeout(1500); t = g.inner_text('#heard'); ok('note understood', all(x in t for x in ['4 bedrooms', '3 baths', 'two floors', 'parents', 'big kitchen', 'carport', 'Farmhouse', '18.5 × 24.5']), t); ok('says what it cannot do', 'swimming pool' in t and 'more than one car' in t, t)

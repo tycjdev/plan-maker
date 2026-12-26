@@ -1,0 +1,4 @@
+render/cache/
+render/assets/
+render/out/
+__pycache__/

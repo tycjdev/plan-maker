@@ -71,7 +71,7 @@ export function buildHouse(plan, theme) {
       const holes = plan.doors.filter((d) => d.floor === f && d.v === n.v && Math.abs(d.at - n.at) < .02), end = n.v ? H : W, a0 = Math.max(.2, n.from - .05), a1 = Math.min(end - .2, n.to + .05); run(a0, a1, holes, (a, z, y0, y1) => { y1 = Math.min(y1, y + HI); n.v ? b.in.box(n.at - .05, y0, a, n.at + .05, y1, z) : b.in.box(a, y0, n.at - .05, z, y1, n.at + .05); });
     }
     for (const d of plan.doors.filter((d) => d.floor === f && !d.front && !d.glass)) { // inside doors stand open
-      const r = rooms.find((q) => q.key === d.into), dir = d.v ? Math.sign(r.x + r.w / 2 - d.at) : Math.sign(r.y + r.h / 2 - d.at), h = d.hinge ? d.pos + d.width - .04 : d.pos, a = d.at + (dir > 0 ? .05 : -.05 - d.width + .04), l = d.width - .04; d.v ? b.idoor.box(a, y + .01, h, a + l, y + 2.07, h + .04) : b.idoor.box(h, y + .01, a, h + .04, y + 2.07, a + l);
+      const r = rooms.find((q) => q.key === d.into), dir = (d.v ? Math.sign(r.x + r.w / 2 - d.at) : Math.sign(r.y + r.h / 2 - d.at)) * (d.out ? -1 : 1), h = d.hinge ? d.pos + d.width - .04 : d.pos, a = d.at + (dir > 0 ? .05 : -.05 - d.width + .04), l = d.width - .04; d.v ? b.idoor.box(a, y + .01, h, a + l, y + 2.07, h + .04) : b.idoor.box(h, y + .01, a, h + .04, y + 2.07, a + l);
     }
     for (const k of Object.values(b)) { const m = k.mesh(); if (m) g.add(m); }
     if (f === 0 && many === 2) g.add(stairs(plan, wood, frame));

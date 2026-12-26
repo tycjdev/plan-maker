@@ -1,6 +1,7 @@
 // The drawing: an SVG floor plan in centimeters, with walls you can take hold of.
 import { furnish } from './furniture.js';
 import { movable } from './edit.js';
+import { swing } from './openings.js';
 import { buildable, OPEN, SLEEP } from './plan.js';
 export const unit = { feet: false };
 export const len = (m) => { if (!unit.feet) return `${m.toFixed(2)}`; const t = Math.round(m * 39.3701); return `${Math.floor(t / 12)}′${t % 12}″`; };
@@ -36,7 +37,7 @@ export function drawing(plan, floor, { mini = false, bad = [], whole = false } =
   for (const w of plan.windows.filter(at)) s.push(strip(w, 'glass', -.01, t + .01), strip(w, 'pane', .07, .13));
   for (const d of plan.doors.filter(at)) {
     const out = d.from === 'out' || d.glass, rr = rooms.find((r) => r.key === d.into); s.push(strip(d, d.glass ? 'glass' : 'hole', -.01, t + .01)); if (d.glass) { s.push(strip(d, 'pane', .07, .13)); continue; } if (mini) continue;
-    const face = out ? (d.at === 0 ? t : d.at - t) : d.at, dir = d.v ? Math.sign(rr.x + rr.w / 2 - d.at) : Math.sign(rr.y + rr.h / 2 - d.at), h = d.hinge ? d.pos + d.width : d.pos, e = d.hinge ? d.pos : d.pos + d.width, tip = face + dir * d.width, sweep = (dir > 0) === (e > h) === d.v ? 0 : 1;
+    const dir = swing(d, plan).dir, face = out && !d.out ? (d.at === 0 ? t : d.at - t) : d.at, h = d.hinge ? d.pos + d.width : d.pos, e = d.hinge ? d.pos : d.pos + d.width, tip = face + dir * d.width, sweep = (dir > 0) === (e > h) === d.v ? 0 : 1;
     s.push(d.v ? `<path class="door" d="M${c(face)} ${c(h)}H${c(tip)}A${c(d.width)} ${c(d.width)} 0 0 ${sweep} ${c(face)} ${c(e)}"/>` : `<path class="door" d="M${c(h)} ${c(face)}V${c(tip)}A${c(d.width)} ${c(d.width)} 0 0 ${sweep} ${c(e)} ${c(face)}"/>`);
     if (d.front) { const [x, y] = d.v ? [d.at + (d.at ? .5 : -.5), d.pos + .5] : [d.pos + .5, d.at + .5]; s.push(`<path class="enter" d="${d.v ? `M${c(x)} ${c(y - .17)}L${c(x + (d.at ? -.3 : .3))} ${c(y)}L${c(x)} ${c(y + .17)}Z` : `M${c(x - .17)} ${c(y)}L${c(x)} ${c(y - .3)}L${c(x + .17)} ${c(y)}Z`}"/>`); }
   }
@@ -51,7 +52,8 @@ export function drawing(plan, floor, { mini = false, bad = [], whole = false } =
   const lot = buildable(plan.brief), px = -plan.x, py = -plan.y; let base = '';
   base += R(px, py, plan.plot.w, plan.plot.h, 'plot') + R(px + lot.x, py + lot.y, lot.w, lot.h, 'line') + `<text class="ground" x="${c(W / 2)}" y="${c(whole ? py + .42 : -1.5)}">Garden</text><text class="ground" x="${c(W * .25)}" y="${c(whole ? py + plan.plot.h - .2 : Math.max(H, plan.car ? plan.car.y + plan.car.h : 0) + 1)}">Street side</text>`;
   const grips = movable(plan, floor).filter((w) => !w.locked).map((w, i) => { const m = w.v ? [w.at, (w.from + w.to) / 2] : [(w.from + w.to) / 2, w.at]; return `<g class="grip ${w.v ? 'v' : 'h'}" data-wall="${i}" tabindex="0" role="slider" aria-label="Wall between ${w.names.join(', ')}" aria-valuenow="${w.at}" aria-valuemin="${w.lo.toFixed(2)}" aria-valuemax="${w.hi.toFixed(2)}">${w.v ? R(w.at - .16, w.from + .1, .32, w.to - w.from - .2, 'hit') : R(w.from + .1, w.at - .16, w.to - w.from - .2, .32, 'hit')}${w.v ? R(w.at - .06, w.from, .12, w.to - w.from, 'hold') : R(w.from, w.at - .06, w.to - w.from, .12, 'hold')}<circle cx="${c(m[0])}" cy="${c(m[1])}" r="11"/></g>`; });
+  const knobs = plan.doors.map((d, i) => [d, i]).filter(([d]) => at(d) && !d.glass).map(([d, i]) => { const w = swing(d, plan), name = d.front ? 'Front door' : `${rooms.find((r) => r.key === d.into).name} door`, [a, b, c1, d1] = w.box; return `<g class="knob ${d.v ? 'v' : 'h'}" data-door="${i}" tabindex="0" role="button" aria-label="${name}, hinge on side ${d.hinge + 1}, opens ${d.out ? 'out' : 'in'}. Enter changes the swing, arrows move it"><title>${name}: click to change the swing, drag to move</title>${R(a, b, c1 - a, d1 - b, 'hit')}${d.v ? R(d.at - .14, d.pos, .28, d.width, 'hold') : R(d.pos, d.at - .14, d.width, .28, 'hold')}</g>`; });
   const x0 = Math.min(px, ox - 1.5) - .3, x1 = px + plan.plot.w + .3, y0 = Math.min(py, -1.5) - .3, y1 = py + plan.plot.h + .3;
   const cx0 = Math.min(plan.car ? plan.car.x : 0, 0) - 1.75, cy0 = -1.85, box = whole ? [x0, y0, x1 - x0, y1 - y0] : [cx0, cy0, Math.max(W, plan.car ? plan.car.x + 3 : 0) + .7 - cx0, Math.max(H, plan.car ? plan.car.y + plan.car.h : 0) + 1.35 - cy0];
-  return `<svg class="plan" viewBox="${box.map(c).join(' ')}" role="group" aria-label="Floor plan"><defs><marker id="arrowhead" markerWidth="8" markerHeight="8" refX="5" refY="4" orient="auto"><path d="M1 1L6 4L1 7" fill="none" stroke="#1a2333"/></marker></defs>${base}<g>${R(0, 0, W, H, 'floor')}${s.join('')}</g>${grips.join('')}</svg>`;
+  return `<svg class="plan" viewBox="${box.map(c).join(' ')}" role="group" aria-label="Floor plan"><defs><marker id="arrowhead" markerWidth="8" markerHeight="8" refX="5" refY="4" orient="auto"><path d="M1 1L6 4L1 7" fill="none" stroke="#1a2333"/></marker></defs>${base}<g>${R(0, 0, W, H, 'floor')}${s.join('')}</g>${grips.join('')}${knobs.join('')}</svg>`;
 }

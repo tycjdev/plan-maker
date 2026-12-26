@@ -14,7 +14,19 @@ export function outer(r, plan) {
   return out;
 }
 
+/** The quarter circle a door sweeps, as a box. */
+export function swing(d, plan) {
+  const r = plan.floors[d.floor].find((q) => q.key === d.into), dir = (d.v ? Math.sign(r.x + r.w / 2 - d.at) : Math.sign(r.y + r.h / 2 - d.at)) * (d.out ? -1 : 1), a = dir > 0 ? d.at : d.at - d.width;
+  return { dir, hinge: d.hinge ? d.pos + d.width : d.pos, box: d.v ? [a, d.pos, a + d.width, d.pos + d.width] : [d.pos, a, d.pos + d.width, a + d.width], corner: d.v ? [d.at, d.hinge ? d.pos + d.width : d.pos] : [d.hinge ? d.pos + d.width : d.pos, d.at] };
+}
+/** Do two doors hit each other when both open? */
+export function clash(p, q, plan) {
+  if (p === q || p.floor !== q.floor || p.glass || q.glass) return false; const a = swing(p, plan), b = swing(q, plan), n = 9, x0 = Math.max(a.box[0], b.box[0]), x1 = Math.min(a.box[2], b.box[2]), y0 = Math.max(a.box[1], b.box[1]), y1 = Math.min(a.box[3], b.box[3]); if (x1 - x0 < .04 || y1 - y0 < .04) return false;
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * j / n; if (Math.hypot(x - a.corner[0], y - a.corner[1]) < p.width - .03 && Math.hypot(x - b.corner[0], y - b.corner[1]) < q.width - .03) return true; } return false;
+}
 export function open(plan) {
+  // what the person changed about a door stays, also after a wall has moved
+  const mine = (d, lo, hi) => { d.key = `${d.floor}:${d.into}:${d.from}`; d.lo = r2(lo); d.hi = r2(hi); const t = plan.tweaks?.[d.key]; if (t) { if (t.pos != null) d.pos = r2(Math.min(d.hi, Math.max(d.lo, t.pos))); if (t.hinge != null) d.hinge = t.hinge; if (t.out) d.out = true; } return d; };
   const doors = [], windows = [], walls = [], gaps = [];
   const st = plan.floors[1]?.find((r) => r.kind === 'stair'), hall = plan.floors[1]?.find((r) => r.kind === 'hall'), step = st && hall && touch(st, hall);
   plan.step = step ? { v: step[0], at: r2(step[1]) } : null;
@@ -28,7 +40,7 @@ export function open(plan) {
       // near a corner of the room, away from doors that are already on this wall
       const end = n.v ? plan.h : plan.w, lo = n.from + (n.from < .02 ? .27 : .12), hi = n.to - (n.to > end - .02 ? .27 : .12) - width, spots = [lo, hi, (lo + hi) / 2].filter((s) => s >= lo - .01 && s <= hi + .01 && !used.some((u) => u.v === n.v && Math.abs(u.at - n.at) < .05 && s < u.pos + u.width + .1 && s + width > u.pos - .1));
       if (!spots.length) return false;
-      const d = { floor, v: n.v, at: n.at, pos: r2(spots[0]), width, into: into.key, from: other(n, into).key, hinge: spots[0] === lo ? 0 : 1 }; used.push(d); doors.push(d); return true;
+      const d = mine({ floor, v: n.v, at: n.at, pos: r2(spots[0]), width, into: into.key, from: other(n, into).key, hinge: spots[0] === lo ? 0 : 1 }, lo, hi); used.push(d); doors.push(d); return true;
     };
     for (const r of rooms) {
       if (r.kind === 'stair' || r.kind === 'hall') continue;
@@ -49,7 +61,7 @@ export function open(plan) {
         ?? ['hall', 'living', 'dining'].flatMap((k) => rooms.filter((r) => r.kind === k)).flatMap((r) => outer(r, plan).filter((s) => s.side !== 'garden').map((s) => [r, s])).find(([, s]) => s.to - s.from >= 1.1);
       if (best) {
         const [r, s] = best, len = s.to - s.from, pos = len < 1.6 ? s.from + (len - 1) / 2 : s.from + (len > 5 ? len - 1.5 : .4), car = plan.car && s.side === 'street' && plan.car.y >= plan.h - .1 && pos < plan.car.x + plan.car.w;
-        const d = { floor, v: s.v, at: s.at, pos: r2(car ? s.to - 1.4 : pos), width: 1, into: r.key, from: 'out', side: s.side, front: true, hinge: 0 }; doors.push(d); taken.push(d);
+        const d = mine({ floor, v: s.v, at: s.at, pos: r2(car ? s.to - 1.4 : pos), width: 1, into: r.key, from: 'out', side: s.side, front: true, hinge: 0 }, s.from + .27, s.to - 1.27); doors.push(d); taken.push(d);
       }
       // a glass door to the garden
       const back = ['living', 'dining', 'kitchen', 'family'].flatMap((k) => rooms.filter((r) => r.kind === k)).map((r) => [r, outer(r, plan).find((s) => s.side === 'garden')]).find(([, s]) => s && s.to - s.from >= 2.2);
@@ -66,6 +78,8 @@ export function open(plan) {
       }
     }
   });
+  // a door that hits another one gets its hinge on the other side, if that helps and nobody chose it
+  const hits = (d) => doors.some((q) => clash(d, q, plan)); for (const d of doors) if (!d.glass && !plan.tweaks?.[d.key] && hits(d)) { d.hinge = 1 - d.hinge; if (hits(d)) d.hinge = 1 - d.hinge; }
   plan.doors = doors; plan.windows = windows; plan.walls = walls; plan.gaps = gaps; plan.beds = beds(plan);
   return plan;
 }
