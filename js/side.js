@@ -4,7 +4,7 @@ import { styleOf, bars, leaf } from './style.js';
 import { Draft } from './ents.js';
 import { pieces } from './pieces.js';
 import { STEPS } from './inspect.js';
-import { outline, inset, low, roofs, trimWall } from './outline.js';
+import { outline, inset, low, roofs, trimWall, strip, EAVE } from './outline.js';
 export const FL = .3, UP = 2.95, HI = 2.7;
 /** Cuts a wall into solid pieces around its openings: [from, to, z0, z1] */
 export function cutWall(from, to, holes, z, top, foot = z) { const out = []; let a = from; for (const h of holes.filter((h) => h.pos >= from - .01 && h.pos + h.width <= to + .01).sort((p, q) => p.pos - q.pos)) { if (h.pos > a + .001) out.push([a, h.pos, foot, top]); if (z + (h.sill ?? 0) > foot) out.push([h.pos, h.pos + h.width, foot, z + (h.sill ?? 0)]); out.push([h.pos, h.pos + h.width, z + (h.top ?? 2.1), top]); a = h.pos + h.width; } if (to > a + .001) out.push([a, to, foot, top]); return out; }
@@ -32,7 +32,7 @@ export function solids(plan, look, { st = null, fit = true } = {}) {
 export function roof(plan, look, y, add0 = () => {}, q = { x: 0, y: 0, w: plan.w, h: plan.h }, first = true) {
   const Y = styleOf(look).roof, W = q.w, H = q.h, long = W >= H, L = long ? W : H, S = long ? H : W, at = (a, b, h) => (long ? [q.x + a, q.y + b, y + h] : [q.x + b, q.y + a, y + h]), F = [], f = (g, ...p) => F.push({ g: first ? g : `${g}@${q.x},${q.y}`, p }), add = (g, b, o) => add0(g, [q.x + b[0], q.y + b[1], q.x + b[2], q.y + b[3], b[4], b[5]], o);
   if (Y.kind === 'flat') { const e = Y.e; add('rf', [-e, -e, W + e, H + e, y + .1, y + .4], { roof: true }); if (!first) return F; const r = plan.floors.at(-1).slice().sort((a, b) => b.w * b.h - a.w * a.h)[0]; add0('rb', [r.x + .5, r.y + .5, r.x + r.w - .5, r.y + r.h - .5, y + .4, y + .95], { roof: true }); add0('rc', [r.x + .3, r.y + .3, r.x + r.w - .3, r.y + r.h - .3, y + .95, y + 1.08], { roof: true }); return F; }
-  if (Y.kind === 'gable') { const e = Y.e, k = Y.k, r = S / 2 * k, up = .17, lo = -e * k + up; for (const b of [-e, S + e]) f('r' + b, at(-e, b, lo), at(L + e, b, lo), at(L + e, S / 2, r + up), at(-e, S / 2, r + up)); for (const a of [0, L]) f('g' + a, at(a, 0, 0), at(a, S, 0), at(a, S / 2, r)); return F; }
+  if (Y.kind === 'gable') { const e = Y.e, k = Y.k, r = S / 2 * k, up = .17, all = roofs(plan).at(-1).rects; for (const s of [-1, 1]) for (const [a0, a1, on] of plan.free ? strip(all.find((t) => t.x === q.x && t.y === q.y && t.w === q.w && t.h === q.h) ?? q, long ? (s < 0 ? 'garden' : 'street') : s < 0 ? 'left' : 'right', e, all, e) : [[-e, L + e, false]]) { const n0 = on ? EAVE : -e, b = s < 0 ? n0 : S - n0, lo = n0 * k + up; f('r' + b, at(a0, b, lo), at(a1, b, lo), at(a1, S / 2, r + up), at(a0, S / 2, r + up)); } for (const a of [0, L]) f('g' + a, at(a, 0, 0), at(a, S, 0), at(a, S / 2, r)); return F; }
   const e = Y.e, k = Y.k, S2 = S / 2 + e, r = S2 * k, u = .1, a0 = -e, a1 = L + e, b0 = -e, b1 = S + e, m = S / 2, r0 = a0 + S2, r1 = a1 - S2; f('h1', at(a0, b0, u), at(a1, b0, u), at(r1, m, u + r), at(r0, m, u + r)); f('h2', at(a0, b1, u), at(a1, b1, u), at(r1, m, u + r), at(r0, m, u + r)); f('h3', at(a0, b0, u), at(a0, b1, u), at(r0, m, u + r)); f('h4', at(a1, b0, u), at(a1, b1, u), at(r1, m, u + r)); return F;
 }
 const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);

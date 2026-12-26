@@ -46,5 +46,12 @@ export function roofs(plan) {
   const N = plan.floors.length; if (!plan.free) return [{ f: N - 1, top: true, rects: [{ x: 0, y: 0, w: plan.w, h: plan.h }] }];
   const xs = cutsOf(plan, 'x', 'w'), ys = cutsOf(plan, 'y', 'h'), out = []; for (let f = 0; f < N; f++) { const rects = rectangles(xs, ys, (x, y) => covers(plan, f, x, y) && !covers(plan, f + 1, x, y)).filter((r) => r.w > .25 && r.h > .25); if (rects.length) out.push({ f, top: f === N - 1, rects }); } return out;
 }
+/** The strip just outside one side of an area, cut where other areas cover it: [from, to, covered], measured along the side. */
+export function strip(q, side, depth, others, end = 0) {
+  const v = side === 'left' || side === 'right', o = v ? q.y : q.x, L = v ? q.h : q.w, b0 = side === 'left' ? q.x - depth : side === 'right' ? q.x + q.w : side === 'garden' ? q.y - depth : q.y + q.h, b1 = b0 + depth;
+  const on = others.filter((t) => t !== q && (v ? t.x < b1 - .02 && t.x + t.w > b0 + .02 : t.y < b1 - .02 && t.y + t.h > b0 + .02)).map((t) => (v ? [t.y - o, t.y + t.h - o] : [t.x - o, t.x + t.w - o])), at = [...new Set([-end, L + end, ...on.flat().filter((a) => a > -end && a < L + end)])].sort((a, b) => a - b), out = [];
+  for (let i = 0; i + 1 < at.length; i++) { const m = (at[i] + at[i + 1]) / 2, c = on.some((t) => m > t[0] && m < t[1]); if (at[i + 1] - at[i] < .005) continue; const p = out.at(-1); if (p && p[2] === c) p[1] = at[i + 1]; else out.push([at[i], at[i + 1], c]); } return out;
+}
+export const EAVE = .15; // where a roof that meets another part of the house starts, so it never hangs into a room
 /** Floor area of one level, and the length of its outer walls. */
 export const areaOf = (plan, f) => plan.floors[f].reduce((t, r) => t + r.w * r.h, 0), around = (plan, f) => outline(plan, f).reduce((t, s) => t + s.to - s.from, 0);
