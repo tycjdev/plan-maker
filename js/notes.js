@@ -13,7 +13,7 @@ export function readNote(text) {
     if (/kitchen|cook/.test(s)) { if (/clos|separate|smell|dirty/.test(s)) yes({ closedKitchen: true }, 'a closed kitchen'); else if (/open/.test(s)) yes({ closedKitchen: false }, 'an open kitchen'); if (/big|large|huge|love|spacious|wide/.test(s)) yes({ bigKitchen: true }, 'a big kitchen'); if (!hit) hit = true; }
     if (/\b(car|cars|garage|carport|parking|suv|truck)\b/.test(s)) { yes({ car: !no }, no ? 'no carport' : 'a carport'); if (/(two|2|three|3) cars/.test(s)) left.push('room for more than one car'); }
     if (/modern|minimal|flat roof/.test(s)) { theme = 'modern'; yes({}, 'Modern look'); } else if (/farm|barn|country/.test(s)) { theme = 'farm'; yes({}, 'Farmhouse look'); } else if (/mediterranean|spanish|clay|tuscan|tiled? roof/.test(s)) { theme = 'sunny'; yes({}, 'Mediterranean look'); }
-    if (/\b(cozy|compact|tiny|small house|small home|cheap|budget)\b/.test(s)) yes({ size: .88 }, 'smaller rooms'); else if (/\b(spacious|roomy|big rooms|large rooms|big house)\b/.test(s) && !/kitchen/.test(s)) yes({ size: 1.18 }, 'larger rooms');
+    if (/\b(cozy|compact|tiny|small house|small home|cheap|budget)\b/.test(s)) yes({ size: .76 }, 'smaller rooms'); else if (/\b(spacious|roomy|big rooms|large rooms|big house)\b/.test(s) && !/kitchen/.test(s)) yes({ size: 1.42 }, 'larger rooms');
     if (!hit && !/^(us|me|we|i|it|a|the|please|also|thanks?|hi|hello|my|family|house|home|i want|we want|we need|i need|\s)+$/.test(s)) left.push(raw.trim());
   }
   return { set, theme, got, left };

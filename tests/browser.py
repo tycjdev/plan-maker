@@ -60,6 +60,9 @@ def edit(b):
     ok('AutoCAD file', d.value.suggested_filename == 'my-house.dxf'); state = "JSON.stringify(planMaker.project().edits)"; a = g.evaluate(state)
     with g.expect_download() as d: g.click('#keep')
     d.value.save_as(f'{out}/house.plan.json'); g.wait_for_timeout(500); g.reload(); g.wait_for_function('window.planMaker?.S.plans.length'); g.wait_for_timeout(500); ok('everything is still there after a reload', g.evaluate(state) == a); g.evaluate('localStorage.clear()'); g.goto('about:blank'); g.goto(U + '#plot=16x22&beds=2'); g.wait_for_function('window.planMaker?.S.plans.length'); g.set_input_files('#file', f'{out}/house.plan.json'); g.wait_for_timeout(800); ok('a saved file opens the same', g.evaluate(state) == a); open(f'{out}/broken.json', 'w').write('{"app":"x"'); g.set_input_files('#file', f'{out}/broken.json'); g.wait_for_timeout(200); ok('a broken file is refused', 'damaged' in g.inner_text('#tip')); g.close()
+def sizes(b):
+    g = page(b, '#plot=16x22&beds=3&baths=2&floors=1'); A = "(p=>p.floors.flat().reduce((t,r)=>t+r.w*r.h,0))(planMaker.plan())"; a = g.evaluate(A); g.select_option('#size', '1.42'); g.wait_for_timeout(900); z = g.evaluate(A); ok('larger rooms make a clearly larger house', z > a * 1.15, (a, z)); ok('and says so', 'Bedrooms' in g.inner_text('#tip') and '→' in g.inner_text('#tip'), g.inner_text('#tip')); g.screenshot(path=f'{out}/larger.png')
+    g.select_option('#size', '1'); g.wait_for_timeout(900); ok('normal is as before', abs(g.evaluate(A) - a) < .01); g.select_option('#size', '0.76'); g.wait_for_timeout(1500); s = g.evaluate(A); ok('smaller rooms make a smaller house', s < a * .93, (a, s, g.inner_text('#tip'))); g.screenshot(path=f'{out}/smaller.png'); g.reload(); g.wait_for_function('window.planMaker?.S.plans.length'); ok('the size stays after a reload', g.input_value('#size') == '0.76' and abs(g.evaluate(A) - s) < .01); g.close()
 def server(b):
     import http.client, json
     def ask(m, path, head=None, body=None): c = http.client.HTTPConnection('127.0.0.1', 8170, timeout=8); c.request(m, path, body, head or {}); r = c.getresponse(); r.read(); return r.status
@@ -85,5 +88,5 @@ def run(f):
     try:
         with sync_playwright() as p: b = p.chromium.launch(channel='chrome', args=['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']); f(b); b.close()
     except Exception as e: ok(f.__name__, False, str(e)[:500])
-only = sys.argv[2:]; fs = [f for f in (plan, notes, walk, phone, edit, server) if not only or f.__name__ in only]; ts = [threading.Thread(target=run, args=(f,)) for f in fs]; [(t.start(), time.sleep(1.5)) for t in ts]; [t.join() for t in ts]
+only = sys.argv[2:]; fs = [f for f in (plan, notes, walk, phone, edit, server, sizes) if not only or f.__name__ in only]; ts = [threading.Thread(target=run, args=(f,)) for f in fs]; [(t.start(), time.sleep(1.5)) for t in ts]; [t.join() for t in ts]
 print(len(good), 'passed'); print('\n'.join('FAILED ' + x for x in bad)); sys.exit(bool(bad))

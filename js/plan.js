@@ -10,6 +10,9 @@ export const BRIEF = { width: 16, depth: 22, floors: 1, beds: 3, baths: 2, paren
 
 export function random(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const shuffle = (a, R) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+/** How much deeper rooms may get. Sizes from .88 to 1.2 keep the first rules, so older saved houses open the same. */
+export const SIZES = { smaller: .76, normal: 1, larger: 1.42 };
+const deep = (z) => (z > 1.2 ? Math.sqrt(z) : z < .85 ? .94 : 1);
 const between = (R, a, b) => a + (b - a) * R();
 
 /** Gives every room in a row its width, so the row is exactly as long as asked. Null when that cannot be done well. */
@@ -20,7 +23,7 @@ function fit(row, depth, total, size) {
     if (s.kind === 'stair') return [STAIR, STAIR, STAIR];
     if (s.pair) return [1.6, 2, 2.7];
     const [area, side, aim] = NEED[s.kind]; if (depth < side - E) bad = true; const wet = ['bath', 'laundry', 'store'].includes(s.kind);
-    const lo = Math.max(side, area / depth), goal = Math.max(lo, wet ? (s.kind === 'bath' ? 1.75 : 1.5) : aim * size / depth);
+    const lo = Math.max(side, area / depth), goal = Math.max(lo, wet ? (s.kind === 'bath' ? 1.75 : 1.5) * (size > 1.2 ? 1.15 : 1) : aim * size / depth);
     return [lo, goal, wet ? Math.max(2.5, lo) : Math.min(goal * 1.4, depth * 1.7)];
   });
   if (bad) return null;
@@ -42,11 +45,11 @@ function lay(out, row, widths, u0, v0, depth, side) {
   });
 }
 /** Living, dining and kitchen in one open space. */
-function shared(out, u, v, w, h, b, R) {
+function shared(out, u, v, w, h, b, R) { const size = b.size;
   const long = w >= h ? 'u' : 'v', len = Math.max(w, h), wide = Math.min(w, h), k = b.bigKitchen ? 1.45 : 1, flip = R() < .5;
   const put = (kind, a, l, c, m) => out.push(long === 'u' ? { kind, u: u + a, v: v + c, w: l, h: m } : { kind, u: u + c, v: v + a, w: m, h: l });
   if (wide >= 5 && R() < .75) { // the living room on one part, kitchen and dining side by side on the other
-    const rest = Math.max(2.5, Math.min(len * .5, (10 * k + 9) / wide)), kit = wide * (b.bigKitchen ? .58 : .5), turn = R() < .5;
+    const rest = Math.max(2.5, Math.min(len * .5, (10 * k + 9) * (size > 1.2 || size < .85 ? size : 1) / wide)), kit = wide * (b.bigKitchen ? .58 : .5), turn = R() < .5;
     const a = flip ? 0 : rest, z = flip ? len - rest : 0;
     put('living', a, len - rest, 0, wide); put('kitchen', z, rest, turn ? 0 : wide - kit, kit); put('dining', z, rest, turn ? kit : 0, wide - kit);
     return;
@@ -88,7 +91,7 @@ function sides(list, R, d1, d2, size, first = [[], []]) {
 const SHAPES = {
   // living at one end, bedrooms along a hall at the other
   end(b, R) {
-    const d1 = between(R, 2.7, 4.3), d2 = between(R, 2.7, 4.3), D = d1 + HALL + d2, z = b.size, [rows, len] = sides(slots(b, 0), R, d1, d2, z);
+    const z = b.size, q = deep(z), low = z > 1.2 ? 3.1 : 2.7, d1 = between(R, low, 4.3 * q), d2 = between(R, low, 4.3 * q), D = d1 + HALL + d2, [rows, len] = sides(slots(b, 0), R, d1, d2, z);
     const P = (NEED.living[2] + NEED.dining[2] + NEED.kitchen[2] * (b.bigKitchen ? 1.4 : 1)) * z * between(R, .85, 1.15) / D, T = (len[0] + len[1]) / 2;
     const a = fit(rows[0], d1, T, z), c = fit(rows[1], d2, T, z); if (!a || !c || P < 3.2) return null;
     const out = []; shared(out, 0, 0, P, D, b, R); lay(out, rows[0], a, P, 0, d1, 'near'); lay(out, rows[1], c, P, d1 + HALL, d2, 'far'); out.push({ kind: 'hall', u: P, v: d1, w: T, h: HALL });
@@ -97,8 +100,8 @@ const SHAPES = {
   // main bedroom on one side, the others on the opposite side, living in the middle
   middle(b, R) {
     const z = b.size, all = slots(b, 0), pair = all.find((s) => s.pair), rest = all.filter((s) => s.id !== 'm' && !s.pair && s.kind !== 'laundry'); if (b.beds < 2) return null;
-    const d1 = between(R, 2.7, 4.1), d2 = between(R, 2.7, 4.1), D = d1 + HALL + d2; if (pair) rest.push({ kind: 'bath' });
-    const w = between(R, 3.3, 4.6), m = Math.max(3, NEED.master[2] * z / w), low = D - m; if (low < 1.6 || low > 3.6) return null;
+    const q = deep(z), d1 = between(R, 2.7, 4.1 * q), d2 = between(R, 2.7, 4.1 * q), D = d1 + HALL + d2; if (pair) rest.push({ kind: 'bath' });
+    const w = between(R, 3.3, 4.6 * q), m = Math.max(3, NEED.master[2] * z / w), low = D - m; if (low < 1.6 || low > 3.6) return null;
     const left = []; left.push({ kind: 'master', u: 0, v: 0, w, h: m, id: 'm' });
     if (pair) { const e = Math.max(1.6, Math.min(w - 1.4, 4.6 / low)); left.push({ kind: 'ensuite', u: 0, v: m, w: e, h: low, of: 'm' }, { kind: 'laundry', u: e, v: m, w: w - e, h: low }); } else left.push({ kind: 'laundry', u: 0, v: m, w, h: low });
     const [rows, len] = sides(rest, R, d1, d2, z), T = (len[0] + len[1]) / 2, a = fit(rows[0], d1, T, z), c = fit(rows[1], d2, T, z); if (!a || !c) return null;
@@ -108,7 +111,7 @@ const SHAPES = {
   },
   // living along one long side, bedrooms along the other
   along(b, R) {
-    const z = b.size, d1 = between(R, 2.7, 4.2), d2 = between(R, 2.7, 4), D = d1 + HALL + d2, list = slots(b, 0), pair = list.find((s) => s.pair), sleep = shuffle(list.filter((s) => SLEEP.has(s.kind)), R), rest = shuffle(list.filter((s) => !SLEEP.has(s.kind) && !s.pair), R);
+    const z = b.size, d1 = between(R, 2.7, 4.2 * deep(z)), d2 = between(R, 2.7, 4 * deep(z)), D = d1 + HALL + d2, list = slots(b, 0), pair = list.find((s) => s.pair), sleep = shuffle(list.filter((s) => SLEEP.has(s.kind)), R), rest = shuffle(list.filter((s) => !SLEEP.has(s.kind) && !s.pair), R);
     const q = (NEED.living[2] + NEED.dining[2] + NEED.kitchen[2] * (b.bigKitchen ? 1.4 : 1)) * z * between(R, .85, 1.1) / (d1 + HALL), far = [], near = [];
     for (const s of sleep) (far.reduce((t, x) => t + guess(x, d2, z), 0) < q + 2.5 ? far : near).push(s);
     for (const s of rest) (s.kind === 'bath' || R() < .5 ? near : far).push(s);
@@ -120,7 +123,7 @@ const SHAPES = {
   },
   // two floors: living below, bedrooms above, the stairs in the same place on both
   stacked(b, R) {
-    const z = b.size, d1 = between(R, 2.95, 4.2), d2 = between(R, 2.75, 4.2), D = d1 + HALL + d2, st = { kind: 'stair' };
+    const z = b.size, d1 = between(R, 2.95, 4.2 * deep(z)), d2 = between(R, 2.75, 4.2 * deep(z)), D = d1 + HALL + d2, st = { kind: 'stair' };
     const [up, ul] = sides(slots(b, 1), R, d1, d2, z), P0 = (NEED.living[2] + NEED.dining[2] + NEED.kitchen[2] * (b.bigKitchen ? 1.4 : 1)) * z, g = [], above = (ul[0] + STAIR + ul[1]) / 2, list = slots(b, 0); let L, s0;
     if (R() < .5 || !b.parents && !b.office) { // one row with the stairs and small rooms, the rest is one large open space
       const row = shuffle(list, R); row.splice(R() < .5 ? 0 : row.length, 0, st); const need = row.reduce((t, x) => t + guess(x, d1, z), 0), k = Math.max(2.4, NEED.kitchen[2] * z * (b.bigKitchen ? 1.4 : 1) / d1), left = R() < .5;
@@ -167,7 +170,7 @@ export const touch = (a, b) => { // the wall two rooms share: [vertical?, positi
 /** How good a plan is. Lower is better. The hard rules are in inspect.js; this is about liking it. */
 function taste(h, b, room) {
   let t = 0; const g = h.floors[0], find = (k) => g.find((r) => r.kind === k), liv = find('living'), din = find('dining'), kit = find('kitchen'), street = (r) => Math.abs(r.y + r.h - h.h) < .02, garden = (r) => r.y < .02;
-  for (const f of h.floors) for (const r of f) { const [, , aim] = NEED[r.kind]; if (r.kind === 'hall' || r.kind === 'stair') { t += r.kind === 'hall' ? Math.max(r.w, r.h) * .5 : 0; continue; } const a = r.w * r.h, s = Math.max(r.w, r.h) / Math.min(r.w, r.h); t += Math.abs(a / (aim * b.size) - 1) * (SLEEP.has(r.kind) ? 3 : 1.6) + Math.max(0, s - 1.5) * (OPEN.has(r.kind) || SLEEP.has(r.kind) ? 5 : 1.4); if (r.kind === 'store' || r.kind === 'family') t += 1.5; }
+  for (const f of h.floors) for (const r of f) { const [, , aim] = NEED[r.kind]; if (r.kind === 'hall' || r.kind === 'stair') { t += r.kind === 'hall' ? Math.max(r.w, r.h) * .5 : 0; continue; } const a = r.w * r.h, s = Math.max(r.w, r.h) / Math.min(r.w, r.h); t += Math.abs(a / (aim * b.size) - 1) * (SLEEP.has(r.kind) ? 3 : 1.6) * (b.size > 1.2 || b.size < .85 ? 2.5 : 1) + Math.max(0, s - 1.5) * (OPEN.has(r.kind) || SLEEP.has(r.kind) ? 5 : 1.4); if (r.kind === 'store' || r.kind === 'family') t += 1.5; }
   if (![liv, din].some(street)) t += street(kit) ? 9 : 100; if (![liv, din, kit].some(garden)) t += 5; else if (garden(liv)) t -= 1.5;
   for (const f of h.floors) for (const r of f) { if (r.kind === 'master' && !garden(r)) t += 1.2; if (r.kind === 'bath' && !f.some((q) => ['hall', 'living'].includes(q.kind) && touch(q, r))) t += 8; if ((r.kind === 'bath' || r.kind === 'ensuite') && !f.some((q) => q !== r && ['bath', 'ensuite', 'laundry', 'kitchen'].includes(q.kind) && touch(q, r))) t += 2; }
   t += Math.max(0, Math.max(h.w, h.h) / Math.min(h.w, h.h) - 1.7) * 4 + Math.max(0, h.w * h.h - room.w * room.h * .6) * .05;
@@ -177,7 +180,11 @@ function taste(h, b, room) {
 export function buildable(b) { const s = b.setback; return { x: s.side, y: s.back, w: b.width - 2 * s.side, h: b.depth - s.front - s.back }; }
 
 /** Finds good plans that are different from each other. `check` is the inspector: a plan that fails it is never shown. */
-export function design(brief, check, { seed = 1, tries = 26000, want = 3 } = {}) {
+export function design(brief, check, o = {}) {
+  const got = search(brief, check, o); if (got.plans.length || !(brief.size > 1.2 || brief.size < .85)) return got;
+  for (const size of brief.size > 1 ? [1.3, 1.21, 1.1] : [.8, .84, .88]) { const g = search({ ...brief, size }, check, o); if (g.plans.length) return { ...g, less: true }; } return got; // as large, or as small, as works
+}
+function search(brief, check, { seed = 1, tries = 26000, want = 3 } = {}) {
   const b = { ...BRIEF, ...brief, setback: { ...BRIEF.setback, ...brief.setback } }, R = random(seed), area = buildable(b), found = [];
   const kinds = b.floors === 2 ? ['stacked'] : ['end', 'middle', 'along'], car = b.car ? [3, 5.4] : [0, 0]; let smallest = null;
   for (let i = 0; i < tries; i++) {

@@ -1,4 +1,5 @@
 // One house and everything a person changed about it: rooms, doors, windows, furniture, colors, outlets, sections and cameras.
+import { inspect } from './inspect.js';
 import { open } from './openings.js';
 import { furnish, pin, anchor } from './furniture.js';
 import { structure, RULES } from './structure.js';
@@ -11,6 +12,8 @@ export function firstCams(plan) {
   const r = plan.floors[0].find((r) => r.kind === 'living'), all = furnish(plan).filter((i) => i.room === r.key && !['rug', 'coffee'].includes(i.t)), g = plan.doors.find((d) => d.glass && d.into === r.key), tx = g ? (g.pos + g.width / 2 + r.x + r.w / 2) / 2 : r.x + r.w / 2, ty = r.y + (g ? r.h * .25 : r.h / 2), spots = [[.4, .4], [r.w - .4, .4], [.4, r.h - .4], [r.w - .4, r.h - .4], [r.w / 2, r.h - .35], [.4, r.h / 2], [r.w - .4, r.h / 2]].map(([a, b]) => [r.x + a, r.y + b]).filter(([x, y]) => !all.some((i) => x > i.x - .25 && x < i.x + i.w + .25 && y > i.y - .25 && y < i.y + i.h + .25)), [x, y] = (spots.length ? spots : [[r.x + r.w / 2, r.y + r.h - .4]]).sort((a, b) => Math.hypot(b[0] - tx, b[1] - ty) - Math.hypot(a[0] - tx, a[1] - ty))[0], yaw = (x0, y0, x1, y1) => Math.atan2(-(x1 - x0), -(y1 - y0)), left = plan.car ? plan.car.x < plan.w / 2 : r.x + r.w / 2 > plan.w / 2, ox = left ? plan.w * 1.05 + 1 : -plan.w * .05 - 1, oy = plan.plot.h - plan.y + 5.5;
   return [{ id: 1, name: 'Living room', x, y, floor: 0, h: 1.45, yaw: yaw(x, y, tx, ty), pitch: -.06, fov: 58 }, { id: 2, name: 'From the street', x: ox, y: oy, floor: 0, out: true, h: 1.7, yaw: yaw(ox, oy, plan.w * (left ? .45 : .55), plan.h * .4), pitch: plan.floors.length > 1 ? .2 : .03, fov: plan.floors.length > 1 ? 56 : 40 }];
 }
+/** The check for new plans. Larger rooms must also stand on a clean frame: no column in a door, no beam that is too long. */
+export const checker = (size) => (p) => { const c = inspect(open(p)); if (size >= .85 && size <= 1.2 && p.floors.length < 3 || c.some((x) => x.must && !x.ok)) return c; const no = (id, text) => [...c, { ok: false, must: true, id, text, rooms: [] }], F = furnish(p); if (p.floors.flat().some((r) => ['bath', 'ensuite'].includes(r.kind) && ['toilet', 'basin', 'shower'].some((t) => !F.some((i) => i.room === r.key && i.t === t)))) return no('fixtures', 'A bathroom is too small'); const s = structure(p), w = s.warn.find((x) => /door|free|long|too much/.test(x.text)); return w ? no('frame', w.text) : s.beams.some((b) => b.h > .651) ? no('frame', 'A beam hangs too low') : c; };
 export const ready = (p) => { p.cuts ??= firstCuts(p); p.cams ??= firstCams(p); return p; };
 export const snap = (p) => ({ rooms: p.floors.map((f) => f.map(({ x, y, w, h, name }) => ({ x, y, w, h, name }))), ...Object.fromEntries(EXTRA.map((k) => [k, copy(p[k])])) });
 export function restore(p, s) { p.floors.forEach((f, i) => f.forEach((r, k) => Object.assign(r, s.rooms[i]?.[k]))); for (const k of EXTRA) s[k] === undefined ? delete p[k] : (p[k] = copy(s[k])); open(p); return ready(p); }
