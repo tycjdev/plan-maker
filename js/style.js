@@ -28,11 +28,30 @@ export const STYLES = {
 };
 /** What each part is called, and where it can be chosen from. */
 export const PARTS = { roof: ['Roof shape', ROOFS], roofing: ['Roofing', ROOFING], wall: ['Outer walls', WALLS], accent: ['Living room walls, outside', { '': { name: 'Same as the other walls' }, ...WALLS }], front: ['Front door', FRONT], paint: ['Front door color', PAINT], windows: ['Windows', WINDOWS], frame: ['Window frames', FRAMES], inside: ['Inside doors', INSIDE], kitchen: ['Kitchen', KITCHENS], bath: ['Bathroom', BATHS] };
+/** What can be painted: its name, and the catalog part whose own color comes back when the paint goes. */
+export const PAINTS = { wall: ['Outer walls', 'wall'], accent: ['Living room walls, outside', 'accent'], roofing: ['Roofing', 'roofing'], trim: ['Roof edges and posts'], paint: ['Front door', 'paint'], gate: ['Garage door'], frame: ['Window frames', 'frame'], shutters: ['Shutters'], inner: ['Inside walls'], inside: ['Inside doors', 'inside'], kitchen: ['Kitchen cabinets', 'kitchen'], top: ['Countertop', 'kitchen'], vanity: ['Bathroom cabinet', 'bath'], tile: ['Bathroom floor tile', 'bath'] };
+/** The paint chart: families of five, light to dark. */
+export const CHART = {
+  Whites: { '#f8f6f0': 'Chalk', '#f3eee1': 'Milk', '#efe6d2': 'Candle', '#e9ece9': 'Frost', '#e3e0d8': 'Seashell' },
+  'Warm neutrals': { '#ddd0ba': 'Oat', '#cdb999': 'Dry sand', '#b8a083': 'Biscuit', '#9a8069': 'Driftwood', '#77604d': 'Cocoa' },
+  Grays: { '#d3d6d6': 'Mist', '#b3b8b9': 'Pebble', '#90979a': 'Rain cloud', '#6b7377': 'Wet stone', '#4c5458': 'Storm' },
+  Blues: { '#c9d9e2': 'Thin ice', '#9dbacb': 'Morning sky', '#6b93ab': 'Lake', '#2c5f78': 'Deep harbor', '#263f5e': 'Midnight sea' },
+  Greens: { '#cfd8c3': 'Young leaf', '#a3b397': 'Sage bush', '#7b8f6f': 'Olive grove', '#4c6b56': 'Pine', '#2f4a3e': 'Old forest' },
+  'Reds and earths': { '#e4bfa9': 'Peach skin', '#cf9271': 'Clay pot', '#b5654a': 'Baked earth', '#96412f': 'Barn', '#6e2b2a': 'Red wine' },
+  Yellows: { '#f5e6b3': 'Butter', '#ecd07d': 'Straw', '#dcae4b': 'Honey', '#c18a2f': 'Mustard seed', '#8f6a2c': 'Old brass' },
+  Dark: { '#584a42': 'Coffee bean', '#43434a': 'Lead', '#33393e': 'Coal', '#25303c': 'Night', '#1e1f21': 'Ink' },
+};
+const NAMES = Object.assign({}, ...Object.values(CHART));
+export const paintName = (c) => NAMES[c] ?? `Your own mix ${c}`;
+const isHex = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c), cleanColors = (o) => Object.fromEntries(o && typeof o === 'object' ? Object.entries(o).filter(([k, c]) => Object.hasOwn(PAINTS, k) && isHex(c)).map(([k, c]) => [k, c.toLowerCase()]) : []);
+const BARE = { plaster: 'Painted plaster', boards: 'Painted boards', brick: 'Painted brick', stone: 'Painted stone', concrete: 'Painted concrete', timber: 'Stained timber', membrane: 'Painted membrane', seam: 'Painted metal', clay: 'Painted tiles', shingle: 'Painted shingles' };
+/** A material in another color. It loses its key, because a key stands for one fixed color. */
+const dyed = (p, c) => { if (!c) return p; const { key, ...o } = p; return { ...o, name: BARE[p.kind], color: c, painted: true }; };
 /** A name, or a name with changed parts, turned into everything the other files need. */
 export function styleOf(s) {
   if (s?.done) return s; const o = typeof s === 'string' ? { base: s } : s ?? {}, base = STYLES[o.base] ? o.base : 'modern', id = { ...STYLES[base].parts }; for (const [k, v] of Object.entries(o.parts ?? {})) if (k === 'floor' ? TOP[v] : k === 'shutters' ? typeof v === 'boolean' : PARTS[k]?.[1][v]) id[k] = v;
-  const roof = ROOFS[id.roof], roofing = roof.kind === 'flat' ? ROOFING.graphite : id.roofing === 'graphite' ? ROOFING.darkmetal : ROOFING[id.roofing];
-  return { done: true, base, id, name: STYLES[base].name, roof, roofing, wall: WALLS[id.wall], accent: WALLS[id.accent] ?? null, front: id.front, paint: PAINT[id.paint][1], woody: /wood/.test(id.paint), windows: id.windows, frame: FRAMES[id.frame][1], trim: id.trim, inside: id.inside, floor: id.floor, kitchen: KITCHENS[id.kitchen], bath: BATHS[id.bath], shutters: id.shutters, porch: roof.kind === 'flat' ? 'flat' : 'post', deck: id.deck, dead: roof.kind === 'flat' ? 1.2 : roofing.dead, slope: roof.kind === 'flat' ? 1 : Math.hypot(1, roof.k) };
+  const roof = ROOFS[id.roof], C = cleanColors(o.colors), roofing = dyed(roof.kind === 'flat' ? ROOFING.graphite : id.roofing === 'graphite' ? ROOFING.darkmetal : ROOFING[id.roofing], C.roofing), trim = C.trim ?? id.trim, K = KITCHENS[id.kitchen], bath = { ...BATHS[id.bath] }; if (C.vanity) bath.vanity = C.vanity; if (C.tile) { bath.tile = C.tile; delete bath.key; }
+  return { done: true, base, id, name: STYLES[base].name, roof, roofing, colors: C, wall: dyed(WALLS[id.wall], C.wall), accent: WALLS[id.accent] || C.accent ? dyed(WALLS[id.accent] ?? WALLS[id.wall], C.accent) : null, front: id.front, paint: C.paint ?? PAINT[id.paint][1], woody: !C.paint && /wood/.test(id.paint), windows: id.windows, frame: C.frame ?? FRAMES[id.frame][1], trim, gate: C.gate ?? trim, shutter: C.shutters ?? null, inner: C.inner ?? null, inside: id.inside, leaf: { key: C.inside || id.inside !== 'white' ? 'idoor' + (C.inside ?? INSIDE[id.inside][1]) : 'idoor', color: C.inside ?? INSIDE[id.inside][1] }, floor: id.floor, kitchen: { ...K, cab: C.kitchen ?? K.cab, top: C.top ?? K.top }, bath, shutters: id.shutters, porch: roof.kind === 'flat' ? 'flat' : 'post', deck: id.deck, dead: roof.kind === 'flat' ? 1.2 : roofing.dead, slope: roof.kind === 'flat' ? 1 : Math.hypot(1, roof.k) };
 }
 /** Bars in a window: where the upright and level ones are, and how thick. */
 export function bars(kind, w, h, glass = false) {
@@ -50,5 +69,5 @@ export function leaf(kind, w, h) {
 }
 /** Keeps only what exists, whatever a file or a link says. */
 export function cleanLook(o) {
-  const l = typeof o === 'string' ? { base: o } : o ?? {}, base = Object.hasOwn(STYLES, l.base) ? l.base : 'modern', parts = {}; for (const [k, v] of Object.entries(l.parts ?? {})) if (k === 'shutters' ? typeof v === 'boolean' : k === 'floor' ? Object.hasOwn(TOP, v) : Object.hasOwn(PARTS, k) && Object.hasOwn(PARTS[k][1], v)) if (STYLES[base].parts[k] !== v) parts[k] = v; return { base, parts };
+  const l = typeof o === 'string' ? { base: o } : o ?? {}, base = Object.hasOwn(STYLES, l.base) ? l.base : 'modern', parts = {}; for (const [k, v] of Object.entries(l.parts ?? {})) if (k === 'shutters' ? typeof v === 'boolean' : k === 'floor' ? Object.hasOwn(TOP, v) : Object.hasOwn(PARTS, k) && Object.hasOwn(PARTS[k][1], v)) if (STYLES[base].parts[k] !== v) parts[k] = v; const colors = cleanColors(l.colors); return { base, parts, ...(Object.keys(colors).length ? { colors } : {}) };
 }
