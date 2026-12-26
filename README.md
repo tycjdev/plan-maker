@@ -8,6 +8,8 @@ There is no AI in it, no account and no internet connection needed. The app only
 
 > These are concept drawings, **not building plans**. A licensed architect and engineers must check, change and sign them before anyone builds.
 
+[Watch it in 54 seconds](https://youtu.be/P90A2qeINvI) · [Full video guide](https://youtu.be/YcAd6ACE5Xo) · [How it was built](https://tycj.dev/blog/design-a-house-plan-maker/)
+
 ## Set it up
 
 You need Windows, Python 3.11 or newer, and a browser.
