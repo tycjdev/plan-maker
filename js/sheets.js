@@ -5,6 +5,7 @@ import { furnish } from './furniture.js';
 import { stairLines, len, size } from './draw.js';
 import { SLEEP, FLOOR } from './plan.js';
 import { styleOf } from './style.js';
+import { topView } from './goods.js';
 import { around, buildLine, edges, toStreet } from './lot.js';
 import { swing } from './openings.js';
 import { outline, low as lowSide, roofs } from './outline.js';
@@ -27,7 +28,8 @@ export function floorBase(plan, f, { faint = false, furniture = true, names = tr
   return d;
 }
 function symbol(d, i, l) { const { x, y, w, h, t, side } = i, v = side === 'left' || side === 'right', R = (a, b, c, e) => d.rect(l, a, b, c, e), far = side === 'right' || side === 'street', bx = (u0, u1, d0, d1) => { const D = v ? w : h, a = far ? D - d1 : d0, b = far ? D - d0 : d1; v ? R(x + a, y + u0, b - a, u1 - u0) : R(x + u0, y + a, u1 - u0, b - a); }, L = v ? h : w, D = v ? w : h;
-  if (t === 'plant') return d.circle(l, x + w / 2, y + h / 2, w / 2).circle(l, x + w / 2, y + h / 2, w / 5); if (t === 'toilet') { bx(0, L, 0, .2); return d.poly(l, Array.from({ length: 20 }, (_, k) => { const a = k * Math.PI / 10, u = L / 2 + Math.cos(a) * L * .45, q = .43 + Math.sin(a) * .25, z = far ? D - q : q; return v ? [x + z, y + u] : [x + u, y + z]; }), { close: true }); } R(x, y, w, h);
+  if (t === 'plant') return d.circle(l, x + w / 2, y + h / 2, w / 2).circle(l, x + w / 2, y + h / 2, w / 5); if (t === 'toilet') { bx(0, L, 0, .2); return d.poly(l, Array.from({ length: 20 }, (_, k) => { const a = k * Math.PI / 10, u = L / 2 + Math.cos(a) * L * .45, q = .43 + Math.sin(a) * .25, z = far ? D - q : q; return v ? [x + z, y + u] : [x + u, y + z]; }), { close: true }); }
+  const top = ['sofa', 'basin', 'washer', 'fridge'].includes(t) ? null : topView(i); if (top) { for (const [k, ...a] of top) k === 'r' ? R(...a) : k === 'n' ? d.line(l, ...a) : k === 'c' ? d.circle(l, ...a) : d.poly(l, Array.from({ length: 24 }, (_, q) => [a[0] + Math.cos(q * Math.PI / 12) * a[2], a[1] + Math.sin(q * Math.PI / 12) * a[3]]), { close: true }); return; } R(x, y, w, h);
   if (t === 'bed') { const two = L > 1.5; for (const n of two ? [0, 1] : [0]) { const q = L / (two ? 2 : 1); bx(n * q + .1, n * q + q - .1, .1, .5); } bx(0, L, .65, .66); } else if (t === 'sofa') { bx(0, L, 0, .24); bx(0, .2, .24, D); bx(L - .2, L, .24, D); } else if (t === 'counter') { if (!i.main) return; bx(L * .3, L * .3 + .5, .12, D - .12); for (const u of [.66, .8]) for (const k of [.18, .42]) { const a = far ? D - k : k; d.circle(l, v ? x + a : x + L * u, v ? y + L * u : y + a, .08); } } else if (t === 'basin') bx(L * .2, L * .8, .1, D - .08); else if (t === 'shower') { d.line(l, x, y, x + w, y + h); d.line(l, x + w, y, x, y + h); } else if (t === 'washer') d.circle(l, x + w / 2, y + h / 2, Math.min(w, h) * .32); else if (t === 'wardrobe') bx(0, L, D / 2, D / 2 + .01); else if (t === 'fridge') bx(0, L, 0, D - .06); else if (t === 'table') { const a = w > h, n = Math.max(w, h) > 1.7 ? 3 : 2; for (let k = 0; k < n; k++) for (const e of [-1, 1]) { const u = (k + .5) / n; a ? R(x + w * u - .2, e < 0 ? y - .3 : y + h, .4, .3) : R(e < 0 ? x - .3 : x + w, y + h * u - .2, .3, .4); } } }
 const uniq = (l, gap = .05) => l.sort((a, b) => a - b).filter((x, i, a) => !i || x - a[i - 1] > gap);
 function chain(d, v, at, pts, o) { for (let i = 1; i < pts.length; i++) v ? d.dim(at, pts[i - 1], at, pts[i], len(pts[i] - pts[i - 1]), o) : d.dim(pts[i - 1], at, pts[i], at, len(pts[i] - pts[i - 1]), o); }

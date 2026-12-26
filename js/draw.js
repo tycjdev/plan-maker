@@ -2,7 +2,7 @@
 import { furnish } from './furniture.js';
 import { movable } from './edit.js';
 import { swing } from './openings.js';
-import { CATALOG } from './pieces.js';
+import { CATALOG, FLATS, topView } from './pieces.js';
 import { OPEN, SLEEP } from './plan.js';
 import { around, buildLine } from './lot.js';
 import { outline, onOutline, low } from './outline.js';
@@ -21,7 +21,8 @@ function item(i) {
   if (t === 'table') { const s = [], a = w > h, n = Math.max(w, h) > 1.7 ? 3 : 2; for (let k = 0; k < n; k++) for (const e of [-1, 1]) { const u = (k + .5) / n; s.push(a ? R(x + w * u - .2, e < 0 ? y - .32 : y + h + .04, .4, .28, 'f', 'rx="6"') : R(e < 0 ? x - .32 : x + w + .04, y + h * u - .2, .28, .4, 'f', 'rx="6"')); } return s.join('') + o; }
   if (t === 'shower') return o + L(x, y, x + w, y + h, 'f') + L(x + w, y, x, y + h, 'f'); if (t === 'plant') return `<circle class="f" cx="${c(x + w / 2)}" cy="${c(y + h / 2)}" r="${c(w / 2)}"/>`;
   if (t === 'toilet') return `<ellipse class="f" cx="${c(x + w / 2)}" cy="${c(y + h / 2)}" rx="${c(w / 2 * .9)}" ry="${c(h / 2 * .9)}"/>`; if (t === 'counter') { if (!i.main) return o; const m = Math.min(w, h), u = Math.max(w, h), e = u * .3; return o + (w > h ? R(x + e, y + .12, .5, m - .24, 'f', 'rx="4"') : R(x + .12, y + e, m - .24, .5, 'f', 'rx="4"')) + [0, 1].map((n) => `<circle class="f" cx="${c(w > h ? x + u * .66 + n * .28 : x + m / 2)}" cy="${c(w > h ? y + m / 2 : y + u * .66 + n * .28)}" r="10"/>`).join(''); }
-  if (t === 'wardrobe') return o + (v ? L(x + w / 2, y + .06, x + w / 2, y + h - .06, 'f') : L(x + .06, y + h / 2, x + w - .06, y + h / 2, 'f')); return o;
+  if (t === 'wardrobe') return o + (v ? L(x + w / 2, y + .06, x + w / 2, y + h - .06, 'f') : L(x + .06, y + h / 2, x + w - .06, y + h / 2, 'f'));
+  return topView(i)?.map(([k, ...a]) => (k === 'r' ? R(...a, 'f', 'rx="3"') : k === 'n' ? L(...a, 'f') : k === 'c' ? `<circle class="f" cx="${c(a[0])}" cy="${c(a[1])}" r="${c(a[2])}"/>` : `<ellipse class="f" cx="${c(a[0])}" cy="${c(a[1])}" rx="${c(a[2])}" ry="${c(a[3])}"/>`)).join('') ?? o;
 }
 export function stairLines(r, step) { // the switchback: up on one side, back on the other
   const W = Math.min(r.w, r.h), v = step.v, D = v ? r.w : r.h, cross = v ? r.h : r.w, near = step.at > (v ? r.x : r.y) + .1 ? 1 : 0, land = .95, n = 8, out = []; // near = 1: entry on the far edge
@@ -32,7 +33,7 @@ export function stairLines(r, step) { // the switchback: up on one side, back on
 export function drawing(plan, floor, { mini = false, bad = [], whole = false, mode = 'rooms', over = '', sel = null, cuts = [], cams = [], edit = !whole } = {}) {
   const rooms = plan.floors[floor], s = [], t = .2, at = (o) => o.floor === floor, W = plan.w, H = plan.h;
   for (const r of rooms) s.push(R(r.x, r.y, r.w, r.h, `room ${tone(r.kind)}${bad.includes(r.key) ? ' bad' : ''}`, `data-room="${r.key}"`));
-  if (!mini) { const f = furnish(plan).filter(at); s.push(`<g class="furniture">${f.filter((i) => i.t === 'rug').map(item).join('')}${f.filter((i) => i.t !== 'rug').map(item).join('')}</g>`); }
+  if (!mini) { const f = furnish(plan).filter(at); s.push(`<g class="furniture">${f.filter((i) => FLATS.has(i.t)).map(item).join('')}${f.filter((i) => !FLATS.has(i.t)).map(item).join('')}</g>`); }
   const st = rooms.find((r) => r.kind === 'stair'); if (st && plan.step) { const k = stairLines(st, plan.step); s.push(k.lines.map((l) => L(...l, 'f')).join('')); if (!mini) s.push(`<path class="up" marker-end="url(#arrowhead)" d="M${k.up.map((p) => p.map(c).join(' ')).join('L')}"/>`); }
   // walls, then the holes in them
   const wall = mini ? .22 : .1, ring0 = outline(plan, floor);
