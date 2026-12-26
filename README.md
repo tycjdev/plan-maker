@@ -42,7 +42,7 @@ Everything except the photos works without this step. If Blender is not in the u
 
 ## Commands for scripts, or an AI later
 
-Everything about a design can also be done with 25 commands, such as `new_design`, `add_room`, `add_opening`, `add_furniture`, `set_paint` and `check_design`. Each one has a description and an input schema, checks what it is given, and says why when it cannot do something. In the browser console:
+Everything about a design can also be done with 25 commands, such as `new_design`, `add_room`, `add_opening`, `add_furniture`, `paint` and `check_design`. Each one has a description and an input schema, checks what it is given, and says why when it cannot do something. In the browser console:
 
     planMaker.api.commands()
     planMaker.api.run({ do: 'new_design', width: 16, depth: 22 })
