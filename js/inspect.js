@@ -55,7 +55,7 @@ export function inspect(plan) {
   const hallway = plan.doors.filter((d) => d.out && by.get(d.from)?.kind === 'hall').map((d) => by.get(d.into)); check('hallway', false, 'No door swings into the hall, where people walk', hallway, (x) => `Swings into the hall: ${x}`);
   // nicer when true
   const liv = all.find((r) => r.kind === 'living'), kit = all.find((r) => r.kind === 'kitchen'), din = all.find((r) => r.kind === 'dining');
-  rule('serve', false, 'The kitchen is next to the dining area', kit && din && touch(kit, din) ? '' : 'The kitchen is not next to the dining area');
+  rule('serve', false, 'The kitchen is next to the dining area', kit && din && touch(kit, din) || plan.built && !(kit && din) ? '' : 'The kitchen is not next to the dining area');
   const wet = all.filter((r) => ['bath', 'ensuite', 'laundry', 'kitchen'].includes(r.kind)); check('pipes', false, 'Bathrooms share walls or stack, so pipes stay short', all.filter((r) => ['bath', 'ensuite'].includes(r.kind) && !wet.some((q) => q !== r && (q.floor === r.floor ? touch(q, r) : Math.min(q.x + q.w, r.x + r.w) - Math.max(q.x, r.x) > .3 && Math.min(q.y + q.h, r.y + r.h) - Math.max(q.y, r.y) > .3))), (x) => `On its own, needs longer pipes: ${x}`);
   return out;
 }

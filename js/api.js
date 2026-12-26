@@ -7,16 +7,14 @@ import * as B from './build.js';
 import { design, BRIEF, NAMES } from './plan.js';
 import { inspect } from './inspect.js';
 import { checker, ready, engineer, RULESET } from './model.js';
-import { CATALOG, GROUPS } from './pieces.js';
+import { CATALOG, GROUPS, find } from './pieces.js';
 import { STYLES, PARTS, PAINTS, CHART, cleanLook, styleOf } from './style.js';
 import { pickPart, paintPart } from './shelf.js';
 import { tidy } from './lot.js';
-import * as pieceBox from './pieces.js';
 const S = (description, o = {}) => ({ type: 'string', description, ...o }), N = (description, minimum, maximum) => ({ type: 'number', description, ...(minimum !== undefined ? { minimum } : {}), ...(maximum !== undefined ? { maximum } : {}) }), I = (d, a, b) => ({ ...N(d, a, b), type: 'integer' }), T = (description) => ({ type: 'boolean', description }), E = (list, d) => S(d, { enum: list }), color = S('A color like #aabbcc. Empty brings the original color back.', { pattern: '^(#[0-9a-fA-F]{6})?$' });
 const SIDE = ['left', 'right', 'garden', 'street'], KINDS = Object.keys(B.ROOMS), TYPES = Object.keys(B.OPENINGS), X = 'Meters from the left edge of the lot', Y = 'Meters from the garden edge of the lot; larger is nearer the street';
-const wordsOf = (k) => `${k} ${CATALOG[k][0]} ${pieceBox.wordsFor?.(k) ?? CATALOG[k][4] ?? ''} ${Object.entries(GROUPS).find(([, l]) => l.includes(k))?.[0] ?? ''}`.toLowerCase();
 /** Finds furniture by any words. Every word must match somewhere. */
-export const findPieces = (text) => { const w = String(text ?? '').toLowerCase().split(/\s+/).filter(Boolean); return Object.keys(CATALOG).filter((k) => { const t = wordsOf(k); return w.every((x) => t.includes(x)); }); };
+export const findPieces = (text) => find(String(text ?? ''));
 
 /** The commands. `h` is the host: it holds the plan and the look. `edit` marks the ones that change the house. */
 const LIST = {

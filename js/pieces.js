@@ -28,7 +28,7 @@ export function find(text) { const q = text.toLowerCase().split(/[^a-z0-9]+/).fi
 export function pieces(plan, floor) {
   const Y = styleOf(plan.look), K = Y.kitchen, out = [], plants = []; let id = 0, tint = null, kind = ''; const dye = (k) => (k === 'cab' ? `cab:${tint ?? K.cab}` : k === 'stoneTop' ? `stoneTop:${K.top}` : k === 'vanity' ? `oak:${tint ?? Y.bath.vanity}` : tint && ['cloth', 'blanket'].includes(k) ? `${k}:${tint}` : k); const c = (k) => ({ box: (x0, z0, y0, x1, z1, y1) => { if (x1 - x0 > .001 && z1 - z0 > .001 && y1 - y0 > .001) out.push({ k: dye(k), item: id, t: kind, b: [x0, y0, x1, y1, z0, z1] }); }, disc: (cx, cz, q, y0, y1) => out.push({ k: dye(k), item: id, t: kind, disc: true, b: [cx - q, cz - q, cx + q, cz + q, y0, y1] }) }), y = 0;
   const [linen, cloth, oak, dark, white, rug, blanket, steel, cab, stoneTop, mist, mirror, vanity, felt] = ['linen', 'cloth', 'oak', 'dark', 'white', 'rug', 'blanket', 'steel', 'cab', 'stoneTop', 'mist', 'mirror', 'vanity', 'felt'].map(c), metal = K.metal ? c(`dark:${K.metal}`) : dark;
-  furnish(plan).filter((i) => i.floor === floor).forEach((i, n) => {
+  const all = furnish(plan).filter((i) => i.floor === floor); all.forEach((i, n) => {
     id = n; tint = i.color ?? null; kind = i.t; const { x, y: z, w, h, side } = i, v = side === 'left' || side === 'right', D = v ? w : h, L = v ? h : w, far = side === 'right' || side === 'street';
     const b = (k, u0, u1, d0, d1, y0, y1) => { const a0 = far ? D - d1 : d0, a1 = far ? D - d0 : d1; v ? k.box(x + a0, y0, z + u0, x + a1, y1, z + u1) : k.box(x + u0, y0, z + a0, x + u1, y1, z + a1); };
     const by = {}, m = (k) => (by[k] ??= c(k)), wall = (k, ...a) => b(m(k), ...a), disc = (k, u, d, q, y0, y1) => { const a = far ? D - d : d; v ? m(k).disc(x + a, z + u, q, y0, y1) : m(k).disc(x + u, z + a, q, y0, y1); };
@@ -59,5 +59,6 @@ export function pieces(plan, floor) {
       case 'pool': dark.box(x, .55, z, x + w, .82, z + h); felt.box(x + .09, .82, z + .09, x + w - .09, .83, z + h - .09); for (const p of [.15, w - .3]) for (const q of [.15, h - .3]) dark.box(x + p, 0, z + q, x + p + .15, .55, z + q + .15); break; case 'treadmill': for (const d of [.12, D - .2]) for (const u of [.07, L - .13]) b(dark, u, u + .06, d, d + .08, 0, .08); b(dark, .05, L - .05, .1, D, .08, .2); b(steel, .05, .1, .1, .18, .2, 1.25); b(steel, L - .1, L - .05, .1, .18, .2, 1.25); b(dark, .05, L - .05, .06, .16, 1.15, 1.4); break;
     }
   });
+  for (const o of out) if (all[o.item].room === 'out') { o.b[4] -= .28; o.b[5] -= .28; } // garden pieces stand on the grass, not on the raised floor
   return { boxes: out, plants };
 }
