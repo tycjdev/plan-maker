@@ -2,6 +2,8 @@
 
 Design a house on your own computer: the rooms, the furniture, the colors, the frame, the pipes and the wires. You see it in 3D the whole time, and the drawings are made for you.
 
+![The house in a realistic photo made by the app](preview/street.jpg)
+
 There is no AI in it, no account and no internet connection needed. The app only answers on this computer.
 
 > These are concept drawings, **not building plans**. A licensed architect and engineers must check, change and sign them before anyone builds.
@@ -19,6 +21,10 @@ Open http://127.0.0.1:8170
     py render/fetch.py
 
 Everything except the photos works without this step. If Blender is not in the usual folder, set `BLENDER` to the path of `blender.exe`.
+
+| Draw the rooms | Get the drawings |
+| --- | --- |
+| ![Drawing rooms on the lot, with the 3D house beside it](preview/draw.jpg) | ![A floor plan with sizes](preview/drawing.jpg) |
 
 ## Three ways to start
 
@@ -62,6 +68,7 @@ The same list works in Node, without a browser: see `js/api.js` and `tests/api.m
 - `js/inspect.js` checks the finished house without knowing how it was made.
 - `js/structure.js`, `services.js`, `quantities.js` do the sums. `js/sheets.js`, `side.js`, `ents.js` draw the pages and the AutoCAD file.
 - `js/house3d.js`, `pieces.js`, `scene.js` show the house with three.js (MIT, in `vendor`).
+- `render/car.py` models the car. It writes `render/car.blend` for the photos and `js/carshape.js` for the 3D view.
 - `server.py` serves the app and passes one photo at a time to `render/house.py`, which runs Blender in the background.
 
 ## Tests
@@ -78,4 +85,4 @@ The same list works in Node, without a browser: see `js/api.js` and `tests/api.m
 
 ## License
 
-MIT. The Poppins font is under the SIL Open Font License, and the models and textures for the photos are CC0.
+MIT. The Poppins font is under the SIL Open Font License (`fonts/OFL.txt`), and the models and textures for the photos are CC0.

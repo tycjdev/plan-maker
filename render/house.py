@@ -139,8 +139,6 @@ def surface(name, color):
     if name == 'pv': return mat(name, '#0d1a33', .08, .2, coat=1)
     if name.startswith('idoor'): return mat(name, '#ece8df' if name == 'idoor' else color, .4, tex='wood_table' if color in ('#b98d5f', '#6d4a33') else None, size=1.4, tint=.5, bump=.08)
     if name.startswith('dr'): return mat(name, color, .4, tex='wood_table', size=1.4, tint=.55, bump=.15) if 'wood' in name else mat(name, color, .45)
-    if name.startswith('car') and name != 'carglass': return mat(name + color, '#aeb6bd' if color == '#c9d0d6' else color, .18, .6, coat=1, soft=0)
-    if name == 'carglass': return mat(name, '#0b0e12', .03, soft=0)
     if name == 'teak': return mat(name, '#8f6a47', .5, tex='synthetic_wood', size=1.2, tint=.3)
     if name.startswith('fr') or name.startswith('po') or name.startswith('tr'): return mat(name, color, .4)
     return mat(name, color, .6)
@@ -264,9 +262,17 @@ for i, q in enumerate(D['meshes']):
     a = array('f'); a.frombytes(base64.b64decode(q['p'])); n = len(a) // 3
     if q['name'] in ('seat', 'teak'): continue
     v = [(a[k], -a[k + 2], a[k + 1]) for k in range(0, len(a), 3)]
-    if q['name'] in ('car', 'carglass', 'tire'): o = add(q['name'], v, [(k, k + 1, k + 2) for k in range(0, n, 3)], surface(q['name'], q['color'])); continue
     o = add(q['name'], v, [(k, k + 1, k + 2) for k in range(0, n, 3)], surface(q['name'], q['color'])); b = bmesh.new(); b.from_mesh(o.data); bmesh.ops.remove_doubles(b, verts=b.verts, dist=.0002); b.to_mesh(o.data); b.free()
     if q['name'] == 'glass': o.visible_shadow = False
+
+
+# ---- parked cars, from car.blend (made by car.py)
+if D.get('cars'):
+    with bpy.data.libraries.load(str(Path(__file__).resolve().parent / 'car.blend'), link=False) as (src, dst): dst.objects = list(src.objects)
+    for i, k in enumerate(D['cars']):
+        for o in dst.objects:
+            c = bpy.data.objects.new(f'{o.name}{i}', o.data); root.objects.link(c); c.matrix_world = T((k['x'], -k['z'], k['y']))
+            if o.name == 'car_paint': m = o.data.materials[0].copy(); m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = rgb(k['color']); c.material_slots[0].link = 'OBJECT'; c.material_slots[0].material = m
 
 
 # ---- inside: each piece stands with its back at y = 0 and looks toward -y
@@ -552,7 +558,7 @@ if level: cam.shift_y = math.tan(CAM['pitch']) / (2 * math.tan(math.radians(CAM[
 if VIEW:  # exactly the camera of the 3D view
     e = VIEW['m']; level = False; cam.shift_y = 0; co.matrix_world = Matrix(((e[0], e[4], e[8], e[12]), (-e[2], -e[6], -e[10], -e[14]), (e[1], e[5], e[9], e[13]), (0, 0, 0, 1)))
 if CLIP:  # the house is open: everything behind the cut is invisible, cut walls turn dark
-    walls = {q['name'] for q in D['meshes'] if q['name'] not in ('glass', 'ffmist', 'carglass')} | {n for n in mats if n.startswith(('cab', 'vanity', 'wardrobe'))}; stay = {'lawn', 'far', 'walk', 'road', 'line', 'soil'}
+    walls = {q['name'] for q in D['meshes'] if q['name'] not in ('glass', 'ffmist')} | {n for n in mats if n.startswith(('cab', 'vanity', 'wardrobe'))}; stay = {'lawn', 'far', 'walk', 'road', 'line', 'soil'}
     for m in list(bpy.data.materials):
         if not m.node_tree or m.name in stay: continue
         N, L = m.node_tree.nodes, m.node_tree.links; o = next((n for n in N if n.type == 'OUTPUT_MATERIAL' and n.is_active_output), None)

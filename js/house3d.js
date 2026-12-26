@@ -2,6 +2,7 @@
 import { around, corners, edges, inside } from './lot.js';
 import { outline, outerSides, inset, low, roofs, trimWall, covers, strip, EAVE } from './outline.js';
 import { parked } from './cars.js';
+import { CAR_SHAPE } from './carshape.js';
 import * as T from '../vendor/three.js';
 const { mergeGeometries } = T;
 import { styleOf, bars, leaf } from './style.js';
@@ -68,8 +69,9 @@ export function buildHouse(plan, look) {
       const holes = [...plan.windows, ...plan.doors.filter((d) => d.from === 'out' || d.glass)].filter((o) => o.floor === f && o.side === s.side && Math.abs(o.at - s.at) < .02 && o.pos >= s.from - .01 && o.pos < s.to), lowSide = low(s), n0 = lowSide ? s.at : s.at - .12, n1 = lowSide ? s.at + .12 : s.at, i0 = lowSide ? s.at + .12 : s.at - .2, i1 = lowSide ? s.at + .2 : s.at - .12;
       // the living room wears the accent
       const cut = [s.from - (s.c0 ? .12 : 0), s.to + (s.c1 ? .12 : 0)]; const mw = f === 0 && Y.accent && main ? outerSides(main, plan).find((q) => q.side === s.side && Math.abs(q.at - s.at) < .02 && q.from < s.to && q.to > s.from) : null, o = mw ? [mw.from, mw.to] : null; if (o) cut.push(...o);
+      const under = f ? outline(plan, f - 1).filter((q) => q.side === s.side && Math.abs(q.at - s.at) < .02).map((q) => [q.from - (q.c0 ? .12 : 0), q.to + (q.c1 ? .12 : 0)]) : []; for (const x of under.flat()) if (x > cut[0] + .001 && x < cut[1] - .001) cut.push(x); // where a wall stands on a wall, it starts on top of it
       const c = [...new Set(cut)].sort((p, q) => p - q);
-      for (let k = 1; k < c.length; k++) { const acc = o && c[k - 1] >= o[0] - .01 && c[k] <= o[1] + .01; run(c[k - 1], c[k], holes, (a, z, y0, y1) => (s.v ? (acc ? b.acc : b.out).box(n0, y0, a, n1, y1, z) : (acc ? b.acc : b.out).box(a, y0, n0, z, y1, n1)), f ? y - .25 : y - .06); }
+      for (let k = 1; k < c.length; k++) { const acc = o && c[k - 1] >= o[0] - .01 && c[k] <= o[1] + .01; run(c[k - 1], c[k], holes, (a, z, y0, y1) => (s.v ? (acc ? b.acc : b.out).box(n0, y0, a, n1, y1, z) : (acc ? b.acc : b.out).box(a, y0, n0, z, y1, n1)), !f ? y - .06 : under.some((q) => c[k - 1] >= q[0] - .01 && c[k] <= q[1] + .01) ? y : y - .25); }
       run(s.from + (s.c0 ? -.2 : .12), s.to + (s.c1 ? .2 : -.12), holes, (a, z, y0, y1) => (s.v ? b.in.box(i0, y0, a, i1, Math.min(y1, y + HI), z) : b.in.box(a, y0, i0, z, Math.min(y1, y + HI), i1)));
       for (const h of holes) { // frames, bars and glass
         const lo = y + (h.sill ?? 0), hi = y + (h.top ?? 2.1), at = lowSide ? s.at + .06 : s.at - .06, d = .07, put = (k, a, z, y0, y1, w = d) => (s.v ? b[k].box(at - w / 2, y0, a, at + w / 2, y1, z) : b[k].box(a, y0, at - w / 2, z, y1, at + w / 2)), p = h.pos, e = h.pos + h.width, t = .055; if (h.gate) { gateDoor(b, put, p, e, lo, hi, Y); continue; }
@@ -154,11 +156,14 @@ function outside(plan, th, theme, parts, trim, frame, front) {
   for (const k of [base, deck, post, top, stone]) { const m = k.mesh(); if (m) g.add(m); }
 }
 const COATS = ['#c9d0d6', '#7d2b2f', '#2e4460'];
+const CAR_LOOK = { glass: ['#141b22', .08, .3], trim: ['#1b1d20', .7], gloss: ['#0f1113', .2], tire: ['#17181a', .95], rim: ['#b4b9be', .3, .7], dark: ['#08090a', .9], red: ['#7d0b0f', .2], glow: ['#e0262a', .4], lamp: ['#2f353b', .15], led: ['#f6f9ff', .3], chrome: ['#dfe3e6', .2, .6], plate: ['#ecece7', .6] };
+let shape = null;
+/** One parked car. render/car.py makes its shape; photos use the detailed version in render/car.blend. */
 function car(x, z, i = 0) {
-  const g = new T.Group(), body = flat(i ? 'car' + COATS[i] : 'car', COATS[i], { roughness: .25, metalness: .5 }), dark = flat('carglass', '#1b242d', { roughness: .1 }), tire = flat('tire', '#16181b');
-  const side = (pts, w, m) => { const s = new T.Shape(pts.map((p) => new T.Vector2(...p))), e = new T.ExtrudeGeometry(s, { depth: w, bevelEnabled: true, bevelSize: .05, bevelThickness: .05, bevelSegments: 2 }); e.translate(0, 0, -w / 2); e.rotateY(Math.PI / 2); const q = new T.Mesh(e, m); q.castShadow = q.receiveShadow = true; g.add(q); };
-  side([[-2.1, .3], [2.1, .3], [2.12, .72], [1.95, .9], [1, .98], [-2, 1.02], [-2.14, .7]], 1.66, body); side([[-1.95, 1], [1.05, .98], [.35, 1.42], [-1.35, 1.46]], 1.42, dark); side([[-1.35, 1.44], [.3, 1.41], [.2, 1.48], [-1.25, 1.51]], 1.36, body);
-  for (const a of [-1.3, 1.3]) for (const b of [-.8, .8]) { const w = new T.Mesh(new T.CylinderGeometry(.32, .32, .2, 20), tire); w.rotation.z = Math.PI / 2; w.position.set(b, .34, a); w.castShadow = true; g.add(w); } g.position.set(x, .04, z); return g;
+  if (!shape) { shape = {}; const un = (A, t) => new A(Uint8Array.from(atob(t), (c) => c.charCodeAt(0)).buffer); for (const [k, [p, n, t]] of Object.entries(CAR_SHAPE)) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(Float32Array.from(un(Int16Array, p), (v) => v / 1e4), 3)); g.setAttribute('normal', new T.BufferAttribute(Float32Array.from(un(Int8Array, n), (v) => v / 60), 3)); g.setIndex(new T.BufferAttribute(un(Uint16Array, t), 1)); shape[k] = g; } }
+  const g = new T.Group(); g.userData.car = COATS[i];
+  for (const [k, q] of Object.entries(shape)) { const [c, r, e] = CAR_LOOK[k] ?? [COATS[i], .3, .25], m = new T.Mesh(q.clone(), flat('car' + k + (k === 'paint' ? COATS[i] : ''), c, { roughness: r, metalness: e ?? 0 })); m.castShadow = m.receiveShadow = true; g.add(m); }
+  g.position.set(x, .04, z); return g;
 }
 
 const LOOKS = { linen: ['#f2efe8', { roughness: .95 }], cloth: ['#6f8790', { roughness: .95 }], oak: ['#b98d5f'], dark: ['#2a2f35', { roughness: .4 }], white: ['#f7f7f5', { roughness: .25 }], rug: ['#d9cdb8', { roughness: 1 }], blanket: ['#c98a5a', { roughness: .95 }], steel: ['#b7bdc1', { roughness: .3, metalness: .7 }], cab: ['#4d6469', { roughness: .6 }], stoneTop: ['#ece9e2', { roughness: .3 }], mist: ['#cfe3e8', { transparent: true, opacity: .35, roughness: .1 }], mirror: ['#b9cdd6', { roughness: .05, metalness: .8 }], felt: ['#2f6b4f', { roughness: 1 }] };
