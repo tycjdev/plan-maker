@@ -1,0 +1,88 @@
+// Doors, windows, walls and beds for a plan. Works from the rooms alone, so it can run again after a wall has been moved.
+import { NEED, OPEN, SLEEP, touch } from './plan.js';
+const r2 = (x) => Math.round(x * 100) / 100;
+export const isOpen = (a, b, plan) => OPEN.has(a.kind) && OPEN.has(b.kind) && !(plan.closedKitchen && (a.kind === 'kitchen' || b.kind === 'kitchen'));
+const GLASS = { living: 2.6, dining: 1.8, kitchen: 1.6, family: 1.8, master: 1.8, parents: 1.8, bed: 1.5, office: 1.4, bath: .6, ensuite: .6, laundry: .7, store: .6, hall: .9, stair: .8 };
+
+/** The outer sides of a room: which side of the house, and from where to where. */
+export function outer(r, plan) {
+  const out = [];
+  if (r.x < .02) out.push({ side: 'left', v: true, at: 0, from: r.y, to: r.y + r.h });
+  if (r.x + r.w > plan.w - .02) out.push({ side: 'right', v: true, at: plan.w, from: r.y, to: r.y + r.h });
+  if (r.y < .02) out.push({ side: 'garden', v: false, at: 0, from: r.x, to: r.x + r.w });
+  if (r.y + r.h > plan.h - .02) out.push({ side: 'street', v: false, at: plan.h, from: r.x, to: r.x + r.w });
+  return out;
+}
+
+export function open(plan) {
+  const doors = [], windows = [], walls = [], gaps = [];
+  const st = plan.floors[1]?.find((r) => r.kind === 'stair'), hall = plan.floors[1]?.find((r) => r.kind === 'hall'), step = st && hall && touch(st, hall);
+  plan.step = step ? { v: step[0], at: r2(step[1]) } : null;
+  const steps = (n) => step && [n.a, n.b].some((r) => r.kind === 'stair') && [n.a, n.b].some((r) => ['hall', 'living'].includes(r.kind)) && n.v === step[0] && Math.abs(n.at - step[1]) < .03;
+  plan.floors.forEach((rooms, floor) => {
+    const near = []; rooms.forEach((a, i) => rooms.slice(i + 1).forEach((b) => { const t = touch(a, b); if (t) near.push({ a, b, v: t[0], at: r2(t[1]), from: r2(t[2]), to: r2(t[3]), floor }); }));
+    for (const n of near) (isOpen(n.a, n.b, plan) || steps(n) ? gaps : walls).push(n);
+    const other = (n, r) => (n.a === r ? n.b : n.a), used = [];
+    const put = (n, into, width) => {
+      const len = n.to - n.from; if (len < width + .2) return false;
+      // near a corner of the room, away from doors that are already on this wall
+      const end = n.v ? plan.h : plan.w, lo = n.from + (n.from < .02 ? .27 : .12), hi = n.to - (n.to > end - .02 ? .27 : .12) - width, spots = [lo, hi, (lo + hi) / 2].filter((s) => s >= lo - .01 && s <= hi + .01 && !used.some((u) => u.v === n.v && Math.abs(u.at - n.at) < .05 && s < u.pos + u.width + .1 && s + width > u.pos - .1));
+      if (!spots.length) return false;
+      const d = { floor, v: n.v, at: n.at, pos: r2(spots[0]), width, into: into.key, from: other(n, into).key, hinge: spots[0] === lo ? 0 : 1 }; used.push(d); doors.push(d); return true;
+    };
+    for (const r of rooms) {
+      if (r.kind === 'stair' || r.kind === 'hall') continue;
+      const mine = near.filter((n) => n.a === r || n.b === r), rank = (n) => {
+        const k = other(n, r).kind;
+        if (r.kind === 'ensuite') return SLEEP.has(k) ? 5 : 0;
+        if (OPEN.has(r.kind)) return plan.closedKitchen && r.kind === 'kitchen' ? { dining: 5, living: 4, hall: 3 }[k] ?? 0 : 0;
+        if (r.kind === 'laundry' || r.kind === 'store') return { hall: 5, kitchen: 4, living: 2, dining: 2 }[k] ?? 0;
+        return { hall: 5, family: 3, living: 3, dining: SLEEP.has(r.kind) ? 2 : 0 }[k] ?? 0;
+      };
+      const want = r.kind === 'kitchen' ? 1.2 : ['bath', 'ensuite', 'laundry', 'store'].includes(r.kind) ? .75 : .85;
+      for (const n of mine.map((n) => [rank(n), n.to - n.from, n]).filter((x) => x[0]).sort((p, q) => q[0] - p[0] || q[1] - p[1])) if (put(n[2], r, want)) break;
+    }
+    // the front door
+    const taken = [];
+    if (floor === 0) {
+      const best = ['hall', 'living', 'dining', 'kitchen'].flatMap((k) => rooms.filter((r) => r.kind === k)).map((r) => [r, outer(r, plan).find((s) => s.side === 'street')]).find(([, s]) => s && s.to - s.from >= 1.1)
+        ?? ['hall', 'living', 'dining'].flatMap((k) => rooms.filter((r) => r.kind === k)).flatMap((r) => outer(r, plan).filter((s) => s.side !== 'garden').map((s) => [r, s])).find(([, s]) => s.to - s.from >= 1.1);
+      if (best) {
+        const [r, s] = best, len = s.to - s.from, pos = len < 1.6 ? s.from + (len - 1) / 2 : s.from + (len > 5 ? len - 1.5 : .4), car = plan.car && s.side === 'street' && plan.car.y >= plan.h - .1 && pos < plan.car.x + plan.car.w;
+        const d = { floor, v: s.v, at: s.at, pos: r2(car ? s.to - 1.4 : pos), width: 1, into: r.key, from: 'out', side: s.side, front: true, hinge: 0 }; doors.push(d); taken.push(d);
+      }
+      // a glass door to the garden
+      const back = ['living', 'dining', 'kitchen', 'family'].flatMap((k) => rooms.filter((r) => r.kind === k)).map((r) => [r, outer(r, plan).find((s) => s.side === 'garden')]).find(([, s]) => s && s.to - s.from >= 2.2);
+      if (back) { const [r, s] = back, w = Math.min(3.2, s.to - s.from - .8), d = { floor, v: false, at: 0, pos: r2((s.from + s.to - w) / 2), width: r2(w), into: r.key, from: 'garden', side: 'garden', glass: true }; doors.push(d); taken.push(d); }
+    }
+    for (const r of rooms) {
+      const sides = outer(r, plan).sort((a, b) => (b.to - b.from) - (a.to - a.from)), wet = ['bath', 'ensuite', 'laundry', 'store'].includes(r.kind), most = wet ? 1 : 2; let n = 0;
+      for (const s of sides) {
+        if (n >= most) break;
+        const block = taken.find((d) => d.into === r.key && d.side === s.side); let from = s.from + .3, to = s.to - .3;
+        if (block) { if (block.pos - s.from > s.to - block.pos - block.width) to = block.pos - .25; else from = block.pos + block.width + .25; }
+        const w = Math.min(GLASS[r.kind], to - from); if (w < (wet ? .4 : .7)) continue;
+        windows.push({ floor, v: s.v, at: s.at, pos: r2((from + to - w) / 2), width: r2(w), room: r.key, side: s.side, sill: wet || r.kind === 'stair' ? 1.5 : r.kind === 'kitchen' ? 1.05 : ['living', 'dining', 'family'].includes(r.kind) ? .35 : .8, top: 2.2 }); n++;
+      }
+    }
+  });
+  plan.doors = doors; plan.windows = windows; plan.walls = walls; plan.gaps = gaps; plan.beds = beds(plan);
+  return plan;
+}
+
+/** Stands a bed in every bedroom: head on a wall, clear of the door, with room to walk around it. */
+function beds(plan) {
+  const out = [];
+  for (const rooms of plan.floors) for (const r of rooms) {
+    if (!SLEEP.has(r.kind)) continue; const bw = r.kind === 'bed' ? 1.4 : 1.7, bl = 2.1, door = plan.doors.filter((d) => d.floor === r.floor && (d.into === r.key || d.from === r.key)); let best = null;
+    for (const head of ['left', 'right', 'garden', 'street']) for (const k of [.5, .3, .7, .15, .85]) {
+      const side = head === 'left' || head === 'right', w = side ? bl : bw, h = side ? bw : bl, sx = r.w - .2 - w, sy = r.h - .2 - h; if (sx < 0 || sy < 0) continue;
+      const x = r.x + .1 + (head === 'left' ? 0 : head === 'right' ? sx : sx * k), y = r.y + .1 + (head === 'garden' ? 0 : head === 'street' ? sy : sy * k);
+      if (door.some((d) => { const [cx, cy] = d.v ? [d.at, d.pos + d.width / 2] : [d.pos + d.width / 2, d.at]; const dx = Math.max(x - cx, 0, cx - x - w), dy = Math.max(y - cy, 0, cy - y - h); return Math.hypot(dx, dy) < d.width * .8; })) continue;
+      const l = side ? y - r.y : x - r.x, rr = side ? r.y + r.h - y - h : r.x + r.w - x - w, foot = side ? r.w - .1 - bl : r.h - .1 - bl; if (Math.max(l, rr) < .6 || foot < .6) continue;
+      const glass = plan.windows.some((q) => q.room === r.key && q.side === head), score = Math.min(l, rr, .7) * 2 + Math.min(foot, 1) - (glass ? .5 : 0); if (!best || score > best.score) best = { score, room: r.key, floor: r.floor, x, y, w, h, head };
+    }
+    if (best) out.push(best);
+  }
+  return out;
+}
