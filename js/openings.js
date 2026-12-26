@@ -27,6 +27,8 @@ export function clash(p, q, plan) {
 export function open(plan) {
   // what the person changed about a door stays, also after a wall has moved
   const mine = (d, lo, hi) => { d.key = `${d.floor}:${d.into}:${d.from}`; d.lo = r2(lo); d.hi = r2(hi); const t = plan.tweaks?.[d.key]; if (t) { if (t.pos != null) d.pos = r2(Math.min(d.hi, Math.max(d.lo, t.pos))); if (t.hinge != null) d.hinge = t.hinge; if (t.out) d.out = true; } return d; };
+  const wide = (into, from, floor, w) => plan.tweaks?.[`${floor}:${into}:${from}`]?.width ?? w;
+  const pane = (w, s) => { const t = plan.tweaks?.[w.key]; if (t?.off) return; if (t) for (const k of ['width', 'sill', 'top']) if (t[k] != null) w[k] = t[k]; const lo = s.from + .25, hi = s.to - .25; w.width = r2(Math.max(.3, Math.min(w.width, hi - lo))); w.lo = r2(lo); w.hi = r2(hi - w.width); w.pos = r2(Math.min(w.hi, Math.max(w.lo, t?.pos ?? w.pos))); windows.push(w); };
   const doors = [], windows = [], walls = [], gaps = [];
   const st = plan.floors[1]?.find((r) => r.kind === 'stair'), hall = plan.floors[1]?.find((r) => r.kind === 'hall'), step = st && hall && touch(st, hall);
   plan.step = step ? { v: step[0], at: r2(step[1]) } : null;
@@ -36,6 +38,7 @@ export function open(plan) {
     for (const n of near) (isOpen(n.a, n.b, plan) || steps(n) ? gaps : walls).push(n);
     const other = (n, r) => (n.a === r ? n.b : n.a), used = [];
     const put = (n, into, width) => {
+      width = Math.min(wide(into.key, other(n, into).key, floor, width), n.to - n.from - .24);
       const len = n.to - n.from; if (len < width + .2) return false;
       // near a corner of the room, away from doors that are already on this wall
       const end = n.v ? plan.h : plan.w, lo = n.from + (n.from < .02 ? .27 : .12), hi = n.to - (n.to > end - .02 ? .27 : .12) - width, spots = [lo, hi, (lo + hi) / 2].filter((s) => s >= lo - .01 && s <= hi + .01 && !used.some((u) => u.v === n.v && Math.abs(u.at - n.at) < .05 && s < u.pos + u.width + .1 && s + width > u.pos - .1));
@@ -74,8 +77,9 @@ export function open(plan) {
         const block = taken.find((d) => d.into === r.key && d.side === s.side); let from = s.from + .3, to = s.to - .3;
         if (block) { if (block.pos - s.from > s.to - block.pos - block.width) to = block.pos - .25; else from = block.pos + block.width + .25; }
         const w = Math.min(GLASS[r.kind], to - from); if (w < (wet ? .4 : .7)) continue;
-        windows.push({ floor, v: s.v, at: s.at, pos: r2((from + to - w) / 2), width: r2(w), room: r.key, side: s.side, sill: wet || r.kind === 'stair' ? 1.5 : r.kind === 'kitchen' ? 1.05 : ['living', 'dining', 'family'].includes(r.kind) ? .35 : .8, top: 2.2 }); n++;
+        pane({ key: `w:${floor}:${r.key}:${s.side}`, floor, v: s.v, at: s.at, pos: r2((from + to - w) / 2), width: r2(w), room: r.key, side: s.side, sill: wet || r.kind === 'stair' ? 1.5 : r.kind === 'kitchen' ? 1.05 : ['living', 'dining', 'family'].includes(r.kind) ? .35 : .8, top: 2.2 }, s); n++;
       }
+      for (const x of plan.extra ?? []) { const s = x.room === r.key && sides.find((s) => s.side === x.side); if (s) pane({ ...x, floor, v: s.v, at: s.at }, s); }
     }
   });
   // a door that hits another one gets its hinge on the other side, if that helps and nobody chose it

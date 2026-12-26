@@ -1,7 +1,8 @@
 // The 3D house. Built from the same rooms, doors and windows as the drawing, in meters.
 import * as T from '../vendor/three.js';
 const { mergeGeometries } = T;
-import { furnish } from './furniture.js';
+import { pieces } from './pieces.js';
+import { wallsOf } from './services.js';
 import { OPEN, random } from './plan.js';
 import { STEPS } from './inspect.js';
 export const FL = .3, UP = 2.95, HI = 2.7; // floor above the ground, floor to floor, ceiling
@@ -20,9 +21,9 @@ class Batch {
 const R = random(7), cache = new Map(), hex = (c) => '#' + new T.Color(c).getHexString(), shade = (c, k) => { const x = new T.Color(c); return hex(x.offsetHSL(0, 0, k)); };
 function paint(key, w, h, size, fn, o = {}) {
   if (cache.has(key)) return cache.get(key); const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d'); fn(g, w, h);
-  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(1 / size[0], 1 / size[1]); t.anisotropy = 8; t.colorSpace = T.SRGBColorSpace; const m = new T.MeshStandardMaterial({ map: t, roughness: .85, ...o }); cache.set(key, m); return m;
+  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(1 / size[0], 1 / size[1]); t.anisotropy = 8; t.colorSpace = T.SRGBColorSpace; const m = new T.MeshStandardMaterial({ map: t, roughness: .85, ...o }); m.name = key; cache.set(key, m); return m;
 }
-const flat = (key, color, o = {}) => { if (!cache.has(key)) cache.set(key, new T.MeshStandardMaterial({ color, roughness: .8, ...o })); return cache.get(key); };
+const flat = (key, color, o = {}) => { if (!cache.has(key)) { const m = new T.MeshStandardMaterial({ color, roughness: .8, ...o }); m.name = key; cache.set(key, m); } return cache.get(key); };
 const grain = (g, w, h, n, a) => { for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${R() < .5 ? '0,0,0' : '255,255,255'},${R() * a})`; g.fillRect(R() * w, R() * h, 1 + R() * 2, 1 + R() * 2); } };
 const boards = (key, color, n, up, size, gap = .1, o) => paint(key, 512, 512, size, (g, w, h) => { const s = w / n; for (let i = 0; i < n; i++) { g.fillStyle = shade(color, (R() - .5) * .07); up ? g.fillRect(i * s, 0, s, h) : g.fillRect(0, i * s, w, s); for (let k = 0; k < 14; k++) { g.fillStyle = `rgba(0,0,0,${R() * .06})`; const p = i * s + R() * s; up ? g.fillRect(p, 0, 1, h) : g.fillRect(0, p, w, 1); } g.fillStyle = `rgba(0,0,0,${gap * 4})`; up ? g.fillRect(i * s, 0, 3, h) : g.fillRect(0, i * s, w, 3); } }, o);
 const plaster = (key, color) => paint(key, 256, 256, [2, 2], (g, w, h) => { g.fillStyle = hex(color); g.fillRect(0, 0, w, h); grain(g, w, h, 2600, .05); }, { roughness: .95 });
@@ -36,19 +37,22 @@ export const THEMES = {
   farm: { name: 'Farmhouse', note: 'Steep roof and white boards', roof: 'gable', wall: () => boards('w2', '#f4f3ee', 4, true, [1.3, 2.6], .06), accent: () => boards('a2', '#e9e7df', 4, true, [1.3, 2.6], .07), top: () => seam('r2', '#363c42'), frame: '#1f2326', trim: '#fbfaf6', floor: () => floorboards('f2', '#a97c50'), post: '#fbfaf6', deck: () => boards('d2', '#8d7a66', 7, false, [2, 1]), door: '#2f4f4a' },
   sunny: { name: 'Mediterranean', note: 'Clay tiles and warm plaster', roof: 'hip', wall: () => plaster('w3', '#f0dfc2'), accent: () => paint('a3', 512, 256, [2.2, 1.1], (g, w, h) => { g.fillStyle = '#b9a98c'; g.fillRect(0, 0, w, h); for (let j = 0; j < 5; j++) { let x = -R() * 60; while (x < w) { const l = 50 + R() * 90; g.fillStyle = shade('#d3c1a0', (R() - .5) * .14); g.fillRect(x + 2, j * 51 + 2, l - 4, 47); x += l; } } }), top: () => clay('r3', '#b4552f'), frame: '#6b4a30', trim: '#7b5233', floor: () => tiles('f3', '#cf9a6d', 5, [2, 2], { roughness: .5 }), post: '#7b5233', deck: () => tiles('d3', '#c98f66', 5, [2, 2]), door: '#2c5f78' },
 };
+/** Floors a room can have. */
+export const FLOORS = { oak: { name: 'Light oak', color: '#c9a274', make: () => floorboards('floak', '#c9a274') }, walnut: { name: 'Walnut', color: '#7b5236', make: () => floorboards('flwalnut', '#7b5236') }, gray: { name: 'Gray wood', color: '#a79f94', make: () => floorboards('flgray', '#a79f94') }, tile: { name: 'White tile', color: '#e4e6e4', make: () => tiles('fltile', '#e4e6e4', 3, [1.8, 1.8], { roughness: .3 }) }, stone: { name: 'Dark stone', color: '#5b6066', make: () => tiles('flstone', '#5b6066', 3, [2.4, 2.4], { roughness: .45 }) }, clay: { name: 'Clay tile', color: '#c1764c', make: () => tiles('flclay', '#c1764c', 5, [1.8, 1.8], { roughness: .6 }) } };
+export const { mergeGeometries: merge } = T; export { Batch, flat };
 const DARK = new T.Color('#0c1424');
 
 export function buildHouse(plan, theme) {
   const th = THEMES[theme], root = new T.Group(), many = plan.floors.length, parts = { floors: [], roof: new T.Group(), fit: [], ground: new T.Group() }, W = plan.w, H = plan.h;
   root.position.set(plan.x - plan.plot.w / 2, 0, plan.y - plan.plot.h / 2);
-  const glass = cache.get('glass') ?? new T.MeshPhysicalMaterial({ color: '#a9c6d4', roughness: .06, metalness: 0, transparent: true, opacity: .32, envMapIntensity: 1.6, side: T.DoubleSide, depthWrite: false, emissive: '#ffc983', emissiveIntensity: 0 }); cache.set('glass', glass);
+  const glass = cache.get('glass') ?? new T.MeshPhysicalMaterial({ color: '#a9c6d4', roughness: .06, metalness: 0, transparent: true, opacity: .32, envMapIntensity: 1.6, side: T.DoubleSide, depthWrite: false, emissive: '#ffc983', emissiveIntensity: 0 }); glass.name = 'glass'; cache.set('glass', glass);
   const frame = flat('fr' + theme, th.frame, { roughness: .5 }), trim = flat('tr' + theme, th.trim), inner = flat('in', '#f6f3ec', { roughness: .95 }), wet = tiles('wet', '#dfe6e6', 6, [1.8, 1.8], { roughness: .3 }), wood = th.floor(), lit = th.accent();
   const front = plan.doors.find((d) => d.front), main = plan.floors[0].find((r) => r.kind === 'living');
   plan.floors.forEach((rooms, f) => {
     const y = FL + f * UP, g = new T.Group(), b = { out: new Batch(th.wall()), acc: new Batch(lit), in: new Batch(inner), fr: new Batch(frame), gl: new Batch(glass, { cast: false }), wood: new Batch(wood, { cast: false }), wet: new Batch(wet, { cast: false }), slab: new Batch(flat('slab', '#d9d5cc')), door: new Batch(flat('dr' + theme, th.door, { roughness: .5 })), idoor: new Batch(flat('idoor', '#e9e2d6', { roughness: .6 })) };
     const last = f === many - 1, top = y + (last ? HI : UP);
     // floors
-    for (const r of rooms) { if (r.kind === 'stair' && f) continue; const x0 = Math.max(.13, r.x), z0 = Math.max(.13, r.y), x1 = Math.min(W - .13, r.x + r.w), z1 = Math.min(H - .13, r.y + r.h); if (f) b.slab.box(x0, y - .25, z0, x1, y - .02, z1); (['bath', 'ensuite', 'laundry'].includes(r.kind) ? b.wet : b.wood).box(x0, y - .02, z0, x1, y, z1); }
+    for (const r of rooms) { if (r.kind === 'stair' && f) continue; const x0 = Math.max(.13, r.x), z0 = Math.max(.13, r.y), x1 = Math.min(W - .13, r.x + r.w), z1 = Math.min(H - .13, r.y + r.h); if (f) b.slab.box(x0, y - .25, z0, x1, y - .02, z1); const fk = plan.finish?.[r.key]?.floor; (fk ? (b['fl' + fk] ??= new Batch(FLOORS[fk].make(), { cast: false })) : ['bath', 'ensuite', 'laundry'].includes(r.kind) ? b.wet : b.wood).box(x0, y - .02, z0, x1, y, z1); const wc = plan.finish?.[r.key]?.wall; if (wc) { const k = (b['pt' + wc] ??= new Batch(flat('paint' + wc, wc, { roughness: .92 }), { cast: false })); for (const w of wallsOf(plan, r)) { const n = w.outer ? .2 : .05, s = w.side === 'left' || w.side === 'garden' ? 1 : -1, p0 = w.at + s * n, p1 = p0 + s * .004, lo = Math.min(p0, p1), hi = Math.max(p0, p1), holes = [...plan.windows, ...plan.doors].filter((o) => o.floor === f && o.v === w.v && Math.abs(o.at - w.at) < .03); let a = w.from; const put = (u0, u1, y0, y1) => (w.v ? k.box(lo, y0, u0, hi, y1, u1) : k.box(u0, y0, lo, u1, y1, hi)); for (const h of holes.filter((h) => h.pos >= w.from - .01 && h.pos + h.width <= w.to + .01).sort((p, q) => p.pos - q.pos)) { put(a, h.pos, y, y + HI); put(h.pos, h.pos + h.width, y, y + (h.sill ?? 0)); put(h.pos, h.pos + h.width, y + (h.top ?? 2.1), y + HI); a = h.pos + h.width; } put(a, w.to, y, y + HI); } } }
     const run = (from, to, holes, put, y0 = y, y1 = top) => { let a = from; for (const h of holes.filter((h) => h.pos >= from - .01 && h.pos + h.width <= to + .01).sort((p, q) => p.pos - q.pos)) { put(a, h.pos, y0, y1); put(h.pos, h.pos + h.width, y0, y + (h.sill ?? 0)); put(h.pos, h.pos + h.width, y + (h.top ?? 2.1), y1); a = h.pos + h.width; } put(a, to, y0, y1); };
     // outer walls in two skins: what the street sees and what the room sees
     for (const s of [{ v: true, at: 0, len: H }, { v: true, at: W, len: H }, { v: false, at: 0, len: W }, { v: false, at: H, len: W }]) {
@@ -138,28 +142,10 @@ function car(x, z) {
   for (const a of [-1.3, 1.3]) for (const b of [-.8, .8]) { const w = new T.Mesh(new T.CylinderGeometry(.32, .32, .2, 20), tire); w.rotation.z = Math.PI / 2; w.position.set(b, .34, a); w.castShadow = true; g.add(w); } g.position.set(x, .04, z); return g;
 }
 
+const LOOKS = { linen: ['#f2efe8', { roughness: .95 }], cloth: ['#6f8790', { roughness: .95 }], oak: ['#b98d5f'], dark: ['#2a2f35', { roughness: .4 }], white: ['#f7f7f5', { roughness: .25 }], rug: ['#d9cdb8', { roughness: 1 }], blanket: ['#c98a5a', { roughness: .95 }], steel: ['#b7bdc1', { roughness: .3, metalness: .7 }], cab: ['#4d6469', { roughness: .6 }], stoneTop: ['#ece9e2', { roughness: .3 }], mist: ['#cfe3e8', { transparent: true, opacity: .35, roughness: .1 }], mirror: ['#b9cdd6', { roughness: .05, metalness: .8 }] };
 function furniture(plan, floor, y) {
-  const g = new T.Group(), B = {}, c = (k, col, o) => (B[k] ??= new Batch(flat('ff' + k, col, o))), linen = () => c('linen', '#f2efe8', { roughness: .95 }), cloth = () => c('cloth', '#6f8790', { roughness: .95 }), oak = () => c('oak', '#b98d5f'), dark = () => c('dark', '#2a2f35', { roughness: .4 }), white = () => c('white', '#f7f7f5', { roughness: .25 }), rug = () => c('rug', '#d9cdb8', { roughness: 1 }), green = () => c('green', '#4c7a4b'), blanket = () => c('blanket', '#c98a5a', { roughness: .95 }), steel = () => c('steel', '#b7bdc1', { roughness: .3, metalness: .7 }), cab = () => c('cab', '#4d6469', { roughness: .6 }), stoneTop = () => c('stoneTop', '#ece9e2', { roughness: .3 });
-  for (const i of furnish(plan).filter((i) => i.floor === floor)) {
-    const { x, y: z, w, h, side } = i, v = side === 'left' || side === 'right', D = v ? w : h, L = v ? h : w;
-    // u runs along the wall, d away from it
-    const b = (k, u0, u1, d0, d1, y0, y1) => { const a0 = side === 'right' || side === 'street' ? D - d1 : d0, a1 = side === 'right' || side === 'street' ? D - d0 : d1; v ? k.box(x + a0, y + y0, z + u0, x + a1, y + y1, z + u1) : k.box(x + u0, y + y0, z + a0, x + u1, y + y1, z + a1); };
-    switch (i.t) {
-      case 'bed': b(oak(), 0, L, 0, .07, 0, 1); b(oak(), 0, L, .07, D, .08, .28); b(linen(), .04, L - .04, .08, D - .03, .28, .5); b(blanket(), .02, L - .02, D * .42, D - .01, .3, .53); for (const n of L > 1.5 ? [0, 1] : [0]) { const l = L / (L > 1.5 ? 2 : 1); b(white(), n * l + .1, n * l + l - .1, .12, .5, .5, .62); } break;
-      case 'night': b(oak(), 0, L, 0, D, .1, .45); b(white(), L / 2 - .09, L / 2 + .09, D / 2 - .09, D / 2 + .09, .5, .72); break;
-      case 'wardrobe': b(white(), 0, L, 0, D, 0, 2.2); for (let u = L / Math.round(L / .55); u < L - .1; u += L / Math.round(L / .55)) b(dark(), u - .004, u + .004, D - .01, D + .004, .05, 2.15); break;
-      case 'desk': b(oak(), 0, L, 0, D, .71, .75); for (const u of [.03, L - .07]) b(dark(), u, u + .04, .04, D - .04, 0, .71); b(dark(), L / 2 - .28, L / 2 + .28, .08, .11, .85, 1.2); b(cloth(), L / 2 - .24, L / 2 + .24, D + .02, D + .45, .4, .48); break;
-      case 'sofa': b(cloth(), 0, L, 0, D, .1, .42); b(cloth(), 0, L, 0, .24, .42, .82); for (const u of [0, L - .2]) b(cloth(), u, u + .2, .24, D, .42, .6); b(linen(), .28, .68, .26, .4, .44, .78); b(blanket(), L - .7, L - .3, .26, .4, .44, .78); break;
-      case 'rug': rug().box(x, y, z, x + w, y + .015, z + h); break; case 'coffee': oak().box(x, y + .32, z, x + w, y + .38, z + h); dark().box(x + .08, y, z + .08, x + w - .08, y + .32, z + h - .08); break;
-      case 'tv': b(oak(), 0, L, 0, D, .12, .48); b(dark(), .12, L - .12, .08, .12, .6, 1.35); break; case 'chair': b(blanket(), 0, L, 0, D, .12, .42); b(blanket(), 0, L, 0, .18, .42, .8); break;
-      case 'plant': { const m = new T.Mesh(new T.IcosahedronGeometry(w * .62, 2), flat('ffgreen', '#4c7a4b')); m.scale.y = 1.35; m.position.set(x + w / 2, y + .85, z + h / 2); m.castShadow = true; g.add(m); white().box(x + w * .25, y, z + h * .25, x + w * .75, y + .4, z + h * .75); break; }
-      case 'table': { oak().box(x, y + .7, z, x + w, y + .75, z + h); const a = w > h, n = Math.max(w, h) > 1.7 ? 3 : 2; for (const p of [.08, w - .14]) for (const q of [.08, h - .14]) oak().box(x + p, y, z + q, x + p + .06, y + .7, z + q + .06); for (let k = 0; k < n; k++) for (const e of [-1, 1]) { const u = (k + .5) / n, s = .42, cx = a ? x + w * u - s / 2 : e < 0 ? x - .34 : x + w - .08, cz = a ? (e < 0 ? z - .34 : z + h - .08) : z + h * u - s / 2; dark().box(cx, y + .42, cz, cx + s, y + .47, cz + s); a ? dark().box(cx, y + .47, e < 0 ? cz : cz + s - .04, cx + s, y + .88, e < 0 ? cz + .04 : cz + s) : dark().box(e < 0 ? cx : cx + s - .04, y + .47, cz, e < 0 ? cx + .04 : cx + s, y + .88, cz + s); for (const p of [.03, s - .06]) for (const q of [.03, s - .06]) dark().box(cx + p, y, cz + q, cx + p + .03, y + .42, cz + q + .03); } break; }
-      case 'counter': b(cab(), 0, L, 0, D - .03, .08, .87); b(stoneTop(), 0, L, 0, D, .87, .91); b(steel(), L * .3, L * .3 + .5, .12, D - .12, .9, .915); b(dark(), L * .62, L * .62 + .55, .08, D - .08, .905, .92); break; case 'island': cab().box(x + .05, y + .08, z + .05, x + w - .05, y + .87, z + h - .05); stoneTop().box(x, y + .87, z, x + w, y + .92, z + h); break;
-      case 'fridge': b(steel(), 0, L, 0, D, .02, 1.8); break; case 'shower': white().box(x, y, z, x + w, y + .06, z + h); b(steel(), L / 2 - .02, L / 2 + .02, .02, .06, .9, 2.05); b(c('mist', '#cfe3e8', { transparent: true, opacity: .35, roughness: .1 }), 0, L, D - .02, D, .06, 1.95); break;
-      case 'toilet': b(white(), 0, L, 0, .2, .3, .8); b(white(), .03, L - .03, .16, D, 0, .42); break; case 'basin': b(oak(), 0, L, 0, D, .35, .78); b(white(), 0, L, 0, D, .78, .86); b(c('mirror', '#b9cdd6', { roughness: .05, metalness: .8 }), .05, L - .05, 0, .02, 1.15, 1.95); break;
-      case 'washer': for (let u = 0; u < L - .3; u += .63) { b(white(), u, u + .6, 0, D, 0, .86); b(dark(), u + .15, u + .45, D, D + .01, .25, .55); } break; case 'shelf': b(oak(), 0, .03, 0, D, 0, 1.9); b(oak(), L - .03, L, 0, D, 0, 1.9); for (let k = 0; k < 5; k++) { b(oak(), 0, L, 0, D, .1 + k * .44, .13 + k * .44); if (k < 4) b(k % 2 ? cloth() : linen(), .08, L * (.4 + .12 * k), .04, D - .05, .13 + k * .44, .4 + k * .44); } break;
-    }
-  }
+  const g = new T.Group(), B = {}, { boxes, plants } = pieces(plan, floor); for (const { k, b } of boxes) { const [n, color] = k.split(':'), [c, o] = LOOKS[n]; (B[k] ??= new Batch(flat('ff' + k, color ?? c, o))).box(b[0], y + b[4], b[1], b[2], y + b[5], b[3]); }
+  for (const [x, z, w] of plants) { const m = new T.Mesh(new T.IcosahedronGeometry(w * .62, 2), flat('ffgreen', '#4c7a4b')); m.scale.y = 1.35; m.position.set(x, y + .85, z); m.castShadow = true; g.add(m); }
   for (const k of Object.values(B)) { const m = k.mesh(); if (m) g.add(m); } return g;
 }
 

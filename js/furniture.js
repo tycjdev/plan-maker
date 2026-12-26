@@ -1,7 +1,11 @@
 // Puts simple furniture in every room, along walls, never in front of a door. Used by the drawing and by the 3D house.
 import { SLEEP } from './plan.js';
 const hit = (a, b, m = 0) => a.x < b.x + b.w - .005 + m && b.x < a.x + a.w - .005 + m && a.y < b.y + b.h - .005 + m && b.y < a.y + a.h - .005 + m;
+/** Furniture the person has moved stays where they put it: each piece keeps its distance to the nearest walls of its room. */
+export function pin(plan) { if (!plan.items) plan.items = furnish(plan).map((i, n) => anchor({ ...i, id: n + 1 }, plan.floors[i.floor].find((r) => r.key === i.room))); return plan.items; }
+export function anchor(i, r) { const l = i.x - r.x, k = r.x + r.w - i.x - i.w, t = i.y - r.y, b = r.y + r.h - i.y - i.h; i.ax = l <= k ? ['l', l] : ['r', k]; i.ay = t <= b ? ['t', t] : ['b', b]; return i; }
 export function furnish(plan) {
+  if (plan.items) return sinks(plan.items.flatMap((i) => { const r = plan.floors[i.floor]?.find((q) => q.key === i.room); return r ? [{ ...i, x: i.ax[0] === 'l' ? r.x + i.ax[1] : r.x + r.w - i.ax[1] - i.w, y: i.ay[0] === 't' ? r.y + i.ay[1] : r.y + r.h - i.ay[1] - i.h }] : []; }));
   const out = [];
   plan.floors.forEach((rooms, floor) => {
     const clear = plan.doors.filter((d) => d.floor === floor).map((d) => { const k = d.glass ? .5 : d.width; return d.v ? { x: d.at - k, y: d.pos, w: 2 * k, h: d.width } : { x: d.pos, y: d.at - k, w: d.width, h: 2 * k }; });
@@ -30,8 +34,12 @@ export function furnish(plan) {
       } else if (r.kind === 'dining') { middle('table', r.w * r.h > 9 ? 2 : 1.6, .9) ?? middle('table', 1.2, .8); place('plant', .4, .4, { wall: false, at: [0, 1] }); } else if (r.kind === 'kitchen') {
         const s = ['garden', 'street', 'left', 'right'].filter(solid).sort((a, b) => (b === 'garden' || b === 'street' ? r.w : r.h) - (a === 'garden' || a === 'street' ? r.w : r.h)); let main; for (const w of [3.6, 3, 2.4, 1.8]) if ((main = place('counter', Math.min(w, Math.max(r.w, r.h) - .3), .62, { sides: s, at: [0, 1, .5] }))) break;
         place('fridge', .7, .68, { tall: 1.8, sides: s, at: [0, 1, .25, .75, .5] }); for (const w of [2.2, 1.6]) if (place('counter', w, .62, { sides: s.filter((x) => x !== main?.side), at: [0, 1, .5] })) break; if (Math.min(r.w, r.h) > 3) middle('island', 1.7, .8);
-      } else if (r.kind === 'bath' || r.kind === 'ensuite') { place('shower', 1, .9, { tall: 1, at: [0, 1] }) ?? place('shower', .85, .8, { at: [0, 1] }); place('toilet', .42, .68, { at: [0, 1, .5, .25, .75] }); place('basin', .8, .46, { at: [0, 1, .5] }) ?? place('basin', .5, .4); } else if (r.kind === 'laundry') { place('washer', 1.25, .62, { at: [0, 1, .5] }) ?? place('washer', .62, .62); place('shelf', 1, .35, { tall: 2 }); } else if (r.kind === 'store') { place('shelf', 1.6, .4, { tall: 2 }) ?? place('shelf', .9, .35); } else if (r.kind === 'office') { place('desk', 1.5, .65, { at: [.5, 0, 1] }); place('shelf', 1.4, .35, { tall: 2 }); } else if (r.kind === 'family') { place('sofa', 2, .9, { at: [.5, 0, 1] }); place('tv', 1.4, .4, { at: [.5, 0, 1] }); place('shelf', 1.4, .35, { tall: 2 }); }
+      } else if (r.kind === 'bath' || r.kind === 'ensuite') { place('shower', 1, .9, { tall: 1, at: [0, 1] }) ?? place('shower', .85, .8, { at: [0, 1] }); place('toilet', .42, .68, { at: [0, 1, .5, .25, .75] }); place('basin', .8, .46, { at: [0, 1, .5] }) ?? place('basin', .5, .4, { at: [0, 1, .5, .25, .75] }) ?? place('basin', .4, .3, { at: [0, 1, .5, .15, .3, .7, .85] }); } else if (r.kind === 'laundry') { place('washer', 1.25, .62, { at: [0, 1, .5] }) ?? place('washer', .62, .62); place('shelf', 1, .35, { tall: 2 }); } else if (r.kind === 'store') { place('shelf', 1.6, .4, { tall: 2 }) ?? place('shelf', .9, .35); } else if (r.kind === 'office') { place('desk', 1.5, .65, { at: [.5, 0, 1] }); place('shelf', 1.4, .35, { tall: 2 }); } else if (r.kind === 'family') { place('sofa', 2, .9, { at: [.5, 0, 1] }); place('tv', 1.4, .4, { at: [.5, 0, 1] }); place('shelf', 1.4, .35, { tall: 2 }); }
     }
   });
-  return out;
+  // nothing stands inside the thick outer walls
+  for (const i of out) { if (i.t === 'rug') continue; const r = plan.floors[i.floor].find((q) => q.key === i.room), g = (o) => (o ? .205 : .06), x0 = r.x + g(r.x < .02), x1 = r.x + r.w - g(r.x + r.w > plan.w - .02) - i.w, y0 = r.y + g(r.y < .02), y1 = r.y + r.h - g(r.y + r.h > plan.h - .02) - i.h; if (x1 > x0) i.x = Math.min(x1, Math.max(x0, i.x)); if (y1 > y0) i.y = Math.min(y1, Math.max(y0, i.y)); }
+  return sinks(out);
 }
+/** Only the first counter of a kitchen has the sink and the stove. */
+const sinks = (l) => { const seen = new Set(); for (const i of l) { i.main = i.t === 'counter' && !seen.has(i.room); if (i.main) seen.add(i.room); } return l; };

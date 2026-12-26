@@ -1,0 +1,29 @@
+// One house and everything a person changed about it: rooms, doors, windows, furniture, colors, outlets, sections and cameras.
+import { open } from './openings.js';
+import { furnish, pin, anchor } from './furniture.js';
+import { structure, RULES } from './structure.js';
+import { plumbing, electrical, PIPES, POWER } from './services.js';
+import { quantities } from './quantities.js';
+import { firstCuts } from './sheets.js';
+const EXTRA = ['tweaks', 'extra', 'items', 'power', 'finish', 'cuts', 'cams'], copy = (x) => (x === undefined ? undefined : structuredClone(x));
+export const RULESET = () => ({ st: { fc: RULES.fc, fy: RULES.fy, soil: RULES.soil, live: RULES.live, maxSpan: RULES.maxSpan }, pl: { waste: PIPES.waste }, el: { volts: POWER.volts, ac: POWER.ac, range: POWER.range } });
+export function firstCams(plan) {
+  const r = plan.floors[0].find((r) => r.kind === 'living'), all = furnish(plan).filter((i) => i.room === r.key && !['rug', 'coffee'].includes(i.t)), g = plan.doors.find((d) => d.glass && d.into === r.key), tx = g ? (g.pos + g.width / 2 + r.x + r.w / 2) / 2 : r.x + r.w / 2, ty = r.y + (g ? r.h * .25 : r.h / 2), spots = [[.4, .4], [r.w - .4, .4], [.4, r.h - .4], [r.w - .4, r.h - .4], [r.w / 2, r.h - .35], [.4, r.h / 2], [r.w - .4, r.h / 2]].map(([a, b]) => [r.x + a, r.y + b]).filter(([x, y]) => !all.some((i) => x > i.x - .25 && x < i.x + i.w + .25 && y > i.y - .25 && y < i.y + i.h + .25)), [x, y] = (spots.length ? spots : [[r.x + r.w / 2, r.y + r.h - .4]]).sort((a, b) => Math.hypot(b[0] - tx, b[1] - ty) - Math.hypot(a[0] - tx, a[1] - ty))[0], yaw = (x0, y0, x1, y1) => Math.atan2(-(x1 - x0), -(y1 - y0)), left = plan.car ? plan.car.x < plan.w / 2 : r.x + r.w / 2 > plan.w / 2, ox = left ? plan.w * 1.05 + 1 : -plan.w * .05 - 1, oy = plan.plot.h - plan.y + 5.5;
+  return [{ id: 1, name: 'Living room', x, y, floor: 0, h: 1.45, yaw: yaw(x, y, tx, ty), pitch: -.06, fov: 58 }, { id: 2, name: 'From the street', x: ox, y: oy, floor: 0, out: true, h: 1.7, yaw: yaw(ox, oy, plan.w * (left ? .45 : .55), plan.h * .4), pitch: plan.floors.length > 1 ? .2 : .03, fov: plan.floors.length > 1 ? 56 : 40 }];
+}
+export const ready = (p) => { p.cuts ??= firstCuts(p); p.cams ??= firstCams(p); return p; };
+export const snap = (p) => ({ rooms: p.floors.map((f) => f.map(({ x, y, w, h, name }) => ({ x, y, w, h, name }))), ...Object.fromEntries(EXTRA.map((k) => [k, copy(p[k])])) });
+export function restore(p, s) { p.floors.forEach((f, i) => f.forEach((r, k) => Object.assign(r, s.rooms[i]?.[k]))); for (const k of EXTRA) s[k] === undefined ? delete p[k] : (p[k] = copy(s[k])); open(p); return ready(p); }
+export function engineer(p, look, rules) { const items = furnish(p), st = structure(p, look, rules.st), pl = plumbing(p, items, rules.pl), el = electrical(p, items, pl.heater, rules.el); return { plan: p, look, items, st, pl, el, q: quantities(p, st, pl, el, look), cuts: p.cuts }; }
+export const tweak = (p, key, o) => { (p.tweaks ??= {})[key] = { ...p.tweaks[key], ...o }; open(p); };
+const roomAt = (p, f, x, y) => p.floors[f].find((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+export { roomAt };
+/** Moves a piece of furniture. It stops at walls, and turns its back to the wall it touches. */
+export function place(p, i, x, y, { turn = true } = {}) {
+  const f = i.floor, r = roomAt(p, f, x + i.w / 2, y + i.h / 2) ?? p.floors[f].find((q) => q.key === i.room), gap = (s) => (({ left: r.x < .02, right: r.x + r.w > p.w - .02, garden: r.y < .02, street: r.y + r.h > p.h - .02 })[s] ? .2 : .05) + .01, x0 = r.x + gap('left'), x1 = r.x + r.w - gap('right'), y0 = r.y + gap('garden'), y1 = r.y + r.h - gap('street'); i.room = r.key;
+  if (turn && i.t !== 'rug' && i.t !== 'table' && i.t !== 'coffee' && i.t !== 'plant' && i.t !== 'island') { const cx = x + i.w / 2, cy = y + i.h / 2, d = [['left', cx - x0], ['right', x1 - cx], ['garden', cy - y0], ['street', y1 - cy]].sort((a, b) => a[1] - b[1])[0], reach = Math.min(i.w, i.h) / 2 + .22; if (d[1] < reach && d[0] !== i.side) { face(i, d[0]); x = cx - i.w / 2; y = cy - i.h / 2; } }
+  const s = .16; if (x < x0 + s) x = x0; if (x > x1 - i.w - s) x = x1 - i.w; if (y < y0 + s) y = y0; if (y > y1 - i.h - s) y = y1 - i.h; i.x = Math.max(x0, Math.min(x, Math.max(x0, x1 - i.w))); i.y = Math.max(y0, Math.min(y, Math.max(y0, y1 - i.h))); anchor(i, r); return i;
+}
+export function face(i, side) { const v = (s) => s === 'left' || s === 'right', a = v(i.side), b = v(side); if (a !== b) [i.w, i.h] = [i.h, i.w]; i.side = side; }
+/** The changed copy of a piece, with its real place filled in. */
+export const piece = (p, id) => { pin(p); const now = furnish(p).find((i) => i.id === +id), own = p.items.find((i) => i.id === +id); return now && Object.assign(own, { x: now.x, y: now.y }); };
