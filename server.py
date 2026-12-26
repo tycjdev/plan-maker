@@ -1,4 +1,4 @@
-"""Plan Maker on this PC: shows the app and makes realistic photos with Blender. Start: py -3.12 server.py [port]
+"""Plan Maker on this PC: shows the app and makes realistic photos with Blender. Start: py server.py [port]
 Only this computer can reach it."""
 import http.server, json, os, queue, re, subprocess, sys, threading, time, uuid
 from pathlib import Path
@@ -27,6 +27,8 @@ def work():
             exe = blender()
             if not exe:
                 raise RuntimeError('Blender was not found on this PC.')
+            if not (HOME / 'render' / 'assets').is_dir():
+                raise RuntimeError('The files for photos are missing. Run this once: py render/fetch.py')
             job.update(state='working', percent=3, text='Blender is starting…')
             flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name == 'nt' else 0
             p = subprocess.Popen([exe, '-b', '--factory-startup', '-Y', '-P', str(HOME / 'render' / 'house.py'), '--', str(src), str(OUT / f'{key}.jpg')], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', creationflags=flags)
