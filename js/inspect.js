@@ -1,6 +1,7 @@
 // The inspector. It does not know how a plan was made; it only looks at the finished rooms, doors and windows.
 import { NEED, SLEEP, OPEN, buildable, touch } from './plan.js';
-import { clear } from './lot.js';
+import { clear, drive } from './lot.js';
+import { cars, garage, PORT, CAR } from './cars.js';
 import { clash } from './openings.js';
 export const RISE = 2.95, STEPS = 17;
 const area = (r) => r.w * r.h, list = (a) => a.length < 3 ? a.join(' and ') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`;
@@ -15,14 +16,14 @@ export function inspect(plan) {
   rule('walls', true, 'Walls line up, with no gaps and no overlaps', wrong ? 'Some rooms overlap or leave a gap' : '');
   // what was asked for
   const n = (k) => all.filter((r) => r.kind === k).length, sleep = all.filter((r) => SLEEP.has(r.kind)).length, bath = n('bath') + n('ensuite'), miss = [];
-  if (sleep !== b.beds) miss.push('bedrooms'); if (bath < b.baths) miss.push('bathrooms'); if (b.parents && !all.some((r) => r.kind === 'parents' && r.floor === 0)) miss.push('parents’ room downstairs'); if (b.office && !n('office')) miss.push('office'); if (b.car && !plan.car) miss.push('carport'); for (const k of ['living', 'dining', 'kitchen']) if (!n(k)) miss.push(k);
+  if (sleep !== b.beds) miss.push('bedrooms'); if (bath < b.baths) miss.push('bathrooms'); if (b.parents && !all.some((r) => r.kind === 'parents' && r.floor === 0)) miss.push('parents’ room downstairs'); if (b.office && !n('office')) miss.push('office'); if (cars(b) && !b.garage && !plan.car) miss.push('carport'); if (cars(b) && b.garage && !n('garage')) miss.push('garage'); for (const k of ['living', 'dining', 'kitchen']) if (!n(k)) miss.push(k);
   rule('asked', true, 'Everything you asked for is in the plan', miss.length ? `Missing: ${list(miss)}` : '');
   // you can get everywhere
   const links = new Map(all.map((r) => [r.key, new Set()])), join = (p, q) => { links.get(p)?.add(q); links.get(q)?.add(p); };
   for (const g of plan.gaps) if (g.to - g.from >= .7) join(g.a.key, g.b.key); for (const d of plan.doors) if (by.has(d.from) && by.has(d.into)) join(d.from, d.into);
   const st = all.filter((r) => r.kind === 'stair'); for (let i = 1; i < st.length; i++) join(st[i - 1].key, st[i].key);
   const front = plan.doors.find((d) => d.front), walk = (through) => { const seen = new Set(), q = front ? [front.into] : []; while (q.length) { const k = q.pop(); if (seen.has(k)) continue; seen.add(k); if (through(by.get(k))) q.push(...links.get(k)); } return seen; };
-  const reach = walk(() => true), fair = walk((r) => OPEN.has(r.kind) || r.kind === 'stair');
+  const reach = walk(() => true), work = new Set(['laundry', 'garage']), plain = walk((r) => OPEN.has(r.kind) || r.kind === 'stair'), more = walk((r) => OPEN.has(r.kind) || r.kind === 'stair' || work.has(r.kind)), fair = new Set([...more].filter((k) => plain.has(k) || ['garage', 'store', 'laundry'].includes(by.get(k).kind))); // a garage may be entered through the laundry, and a store through the garage
   rule('front', true, front?.side === 'street' ? 'The front door faces the street' : 'There is a front door at the side', front ? '' : 'There is no place for a front door');
   check('reach', true, 'You can walk to every room', all.filter((r) => !reach.has(r.key)), (x) => `You cannot get to: ${x}`);
   check('through', true, 'Nobody walks through a bedroom to get somewhere else', all.filter((r) => reach.has(r.key) && !fair.has(r.key) && r.kind !== 'ensuite'), (x) => `Only reached through a private room: ${x}`);
@@ -39,8 +40,14 @@ export function inspect(plan) {
     const p = st[0], same = st.length === plan.floors.length && st.every((q, i) => q.floor === i && ['x', 'y', 'w', 'h'].every((k) => Math.abs(p[k] - q[k]) < .02)), deep = p ? Math.max(p.w, p.h) : 0, need = Math.ceil((STEPS - 1) / 2) * .25 + .95;
     rule('stairs', true, `The stairs line up and fit (${STEPS} steps of ${Math.round(RISE / STEPS * 1000) / 10} cm)`, !same ? 'The stairs do not line up between floors' : deep < need ? 'The stairs are too short' : '');
   }
+  const room = garage(plan); if (room) { // the garage: enough space for every car, a wide door on the street, a way to drive in, and a door into the house
+    const n = cars(b), doors = plan.doors.filter((d) => d.gate), wide = doors.reduce((t, d) => t + Math.floor((d.width + .1) / 2.4), 0), inn = [...links.get(room.key)].some((k) => OPEN.has(by.get(k).kind) || by.get(k).kind === 'laundry');
+    rule('garage', true, `${n === 1 ? 'The car fits' : `All ${n} cars fit`} in the garage`, room.w < n * 2.6 + .4 || room.h < CAR[1] + 1.2 ? 'The garage is too small for the cars' : wide < n || doors.some((d) => d.side !== 'street' || d.pos < room.x || d.pos + d.width > room.x + room.w) ? 'The garage door is too narrow' : '', []);
+    rule('drivein', true, 'Cars drive straight in from the street', drive({ ...b, lot: b.lot ?? null }, plan.x + room.x, plan.y + plan.h, room.w) && room.y + room.h > plan.h - .02 ? '' : 'Cars cannot reach the garage');
+    rule('garagein', true, 'You can walk from the garage into the house', inn ? '' : 'There is no door from the garage into the house');
+  }
   if (plan.car && b.lot) rule('carlot', true, 'The carport stands on your own land', clear(b, plan.x + plan.car.x, plan.y + plan.car.y, plan.car.w, plan.car.h, 1.5) ? '' : 'The carport is too close to the edge of the lot');
-  if (plan.car) { const c = plan.car, hit = front && front.side === 'street' && c.y >= plan.h - .1 && front.pos < c.x + c.w && front.pos + front.width > c.x; rule('car', true, 'The car fits and does not block the front door', c.w < 2.7 || c.h < 5 || hit ? 'The car blocks the front door' : ''); }
+  if (plan.car) { const c = plan.car, hit = front && front.side === 'street' && c.y >= plan.h - .1 && front.pos < c.x + c.w && front.pos + front.width > c.x; rule('car', true, `The car${cars(b) > 1 ? 's fit and do' : ' fits and does'} not block the front door`, c.w < PORT[cars(b)] - .3 || c.h < 5 || hit ? 'The car blocks the front door' : ''); }
   const pair = plan.doors.flatMap((d, i) => plan.doors.slice(i + 1).filter((q) => clash(d, q, plan)).map((q) => [d, q]))[0], nm = (d) => (d.front ? 'the front door' : `the ${by.get(d.into).name.toLowerCase()} door`); rule('doors', false, 'No door hits another door', pair ? `Two doors hit each other: ${nm(pair[0])} and ${nm(pair[1])}` : '');
   const over = plan.windows.filter((w) => [...plan.windows, ...plan.doors.filter((d) => d.side)].some((o) => o !== w && o.floor === w.floor && o.side === w.side && o.pos < w.pos + w.width + .08 && o.pos + o.width > w.pos - .08)).map((w) => by.get(w.room)); check('overlap', true, 'No window runs into a door or another window', [...new Set(over)], (x) => `A window overlaps another opening: ${x}`);
   const hallway = plan.doors.filter((d) => d.out && by.get(d.from)?.kind === 'hall').map((d) => by.get(d.into)); check('hallway', false, 'No door swings into the hall, where people walk', hallway, (x) => `Swings into the hall: ${x}`);
@@ -56,7 +63,7 @@ export function reasons(plan) {
   const g = plan.floors[0], all = plan.floors.flat(), at = (r) => (r.y < .02 ? 'garden' : r.y + r.h > plan.h - .02 ? 'street' : 'side'), one = (k) => all.find((r) => r.kind === k), out = [], liv = one('living'), m = one('master'), p = one('parents');
   const beds = all.filter((r) => SLEEP.has(r.kind)), quiet = beds.filter((r) => at(r) !== 'street');
   if (quiet.length === beds.length) out.push('All bedrooms are away from the street, where it is quieter.'); else if (at(m) === 'garden') out.push('The main bedroom looks at the garden, away from the street.');
-  if (plan.doors.some((d) => d.glass)) out.push(`Wide glass doors open the ${by(plan, plan.doors.find((d) => d.glass).into).name.toLowerCase()} to the garden.`);
+  if (plan.doors.some((d) => d.glass && !d.gate)) out.push(`Wide glass doors open the ${by(plan, plan.doors.find((d) => d.glass && !d.gate).into).name.toLowerCase()} to the garden.`);
   if (p) out.push('The parents’ room is on the ground floor, so there are no stairs to climb.');
   if (plan.shape === 'middle') out.push('The main bedroom has its own side of the house, with the living space between it and the other rooms.');
   if (plan.shape === 'end') out.push('One hall serves all the bedrooms, so noise from the living room stays at the other end.');
@@ -64,6 +71,7 @@ export function reasons(plan) {
   if (plan.shape === 'stacked') out.push('Bedrooms are upstairs, so guests stay downstairs.');
   const hall = all.filter((r) => r.kind === 'hall').reduce((t, r) => t + area(r), 0) / all.reduce((t, r) => t + area(r), 0); if (hall < .1) out.push(`Only ${Math.round(hall * 100)}% of the floor is hallway, so more of it is rooms.`);
   if (plan.car && plan.car.y < plan.h - .1) out.push('The carport is beside the house, a few steps from the door.');
+  if (garage(plan)) out.push('The garage is part of the house, so you stay dry on the way in.');
   return out;
 }
 const by = (plan, k) => plan.floors.flat().find((r) => r.key === k);

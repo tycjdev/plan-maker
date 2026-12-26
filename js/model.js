@@ -6,6 +6,7 @@ import { structure, RULES } from './structure.js';
 import { plumbing, electrical, PIPES, POWER } from './services.js';
 import { quantities } from './quantities.js';
 import { firstCuts } from './sheets.js';
+import { isOuter } from './outline.js';
 const EXTRA = ['tweaks', 'extra', 'items', 'power', 'finish', 'cuts', 'cams'], copy = (x) => (x === undefined ? undefined : structuredClone(x));
 export const RULESET = () => ({ st: { fc: RULES.fc, fy: RULES.fy, soil: RULES.soil, live: RULES.live, maxSpan: RULES.maxSpan }, pl: { waste: PIPES.waste }, el: { volts: POWER.volts, ac: POWER.ac, range: POWER.range } });
 export function firstCams(plan) {
@@ -23,7 +24,7 @@ const roomAt = (p, f, x, y) => p.floors[f].find((r) => x >= r.x && x <= r.x + r.
 export { roomAt };
 /** Moves a piece of furniture. It stops at walls, and turns its back to the wall it touches. */
 export function place(p, i, x, y, { turn = true } = {}) {
-  const f = i.floor, r = roomAt(p, f, x + i.w / 2, y + i.h / 2) ?? p.floors[f].find((q) => q.key === i.room), gap = (s) => (({ left: r.x < .02, right: r.x + r.w > p.w - .02, garden: r.y < .02, street: r.y + r.h > p.h - .02 })[s] ? .2 : .05) + .01, x0 = r.x + gap('left'), x1 = r.x + r.w - gap('right'), y0 = r.y + gap('garden'), y1 = r.y + r.h - gap('street'); i.room = r.key;
+  const f = i.floor, r = roomAt(p, f, x + i.w / 2, y + i.h / 2) ?? p.floors[f].find((q) => q.key === i.room), gap = (s) => (isOuter(r, p, s) ? .2 : .05) + .01, x0 = r.x + gap('left'), x1 = r.x + r.w - gap('right'), y0 = r.y + gap('garden'), y1 = r.y + r.h - gap('street'); i.room = r.key;
   if (turn && i.t !== 'rug' && i.t !== 'table' && i.t !== 'coffee' && i.t !== 'plant' && i.t !== 'island') { const cx = x + i.w / 2, cy = y + i.h / 2, d = [['left', cx - x0], ['right', x1 - cx], ['garden', cy - y0], ['street', y1 - cy]].sort((a, b) => a[1] - b[1])[0], reach = Math.min(i.w, i.h) / 2 + .22; if (d[1] < reach && d[0] !== i.side) { face(i, d[0]); x = cx - i.w / 2; y = cy - i.h / 2; } }
   const s = .16; if (x < x0 + s) x = x0; if (x > x1 - i.w - s) x = x1 - i.w; if (y < y0 + s) y = y0; if (y > y1 - i.h - s) y = y1 - i.h; i.x = Math.max(x0, Math.min(x, Math.max(x0, x1 - i.w))); i.y = Math.max(y0, Math.min(y, Math.max(y0, y1 - i.h))); anchor(i, r); return i;
 }
