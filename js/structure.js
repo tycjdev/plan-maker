@@ -1,7 +1,8 @@
 // A first structural design: where columns and beams go, what they carry, and how big they must be.
 // Concrete frame, ACI 318 strength method, gravity loads only. Wind, earthquake and soil tests are NOT covered.
 // Lengths in meters, forces in kN, moments in kN·m, bar areas in mm².
-export const RULES = { fc: 21, fy: 414, soil: 100, live: 1.9, roofLive: 1, finish: 1.6, roofDead: { modern: 1.2, farm: .6, sunny: 1.3 }, outerWall: 3, innerWall: 2, story: 2.95, maxSpan: 5, column: .25, beam: .2, deep: 1 };
+import { styleOf } from './style.js';
+export const RULES = { fc: 21, fy: 414, soil: 100, live: 1.9, roofLive: 1, finish: 1.6, outerWall: 3, innerWall: 2, story: 2.95, maxSpan: 5, column: .25, beam: .2, deep: 1 };
 const PHI = { bend: .9, shear: .75, tied: .65 }, BAR = { 10: 78.5, 12: 113, 16: 201, 20: 314, 25: 491 }, up = (x, s) => Math.ceil(x / s - 1e-6) * s, r3 = (x) => Math.round(x * 1000) / 1000;
 
 /** Picks lines for the frame: they follow walls where they can, and never leave a span that is too long. */
@@ -42,7 +43,7 @@ export function structure(plan, look = 'modern', given = {}) {
   const step = .25, total = { D: 0, L: 0 }, beams = []; let slabSpan = 0, roofSpan = 0;
   for (let level = 0; level <= N; level++) { // 0 is the tie beams on the ground, N carries the roof
     const mine = spans.map((s, k) => ({ ...s, level, id: `${level === N ? 'RB' : level ? 'FB' : 'TB'}${k + 1}`, len: s.to - s.from, D: new Float64Array(24), L: new Float64Array(24) })), put = (x, y, d, l) => { let best = null, bd = 1e9; for (const s of mine) { const t = Math.min(s.to, Math.max(s.from, s.v ? y : x)), q = Math.hypot(s.v ? x - s.at : x - t, s.v ? t - y : y - s.at); if (q < bd - 1e-9) { bd = q; best = [s, t]; } } const [s, t] = best, k = Math.min(23, Math.floor((t - s.from) / s.len * 24)); s.D[k] += d; s.L[k] += l; total.D += d; total.L += l; return bd; };
-    if (level) { const nx = Math.round(W / step), ny = Math.round(H / step), a = W / nx * (H / ny), roof = level === N, d = roof ? R.roofDead[look] ?? 1.2 : 3 + R.finish, l = roof ? R.roofLive : R.live; for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const x = (i + .5) * W / nx, y = (j + .5) * H / ny, far = put(x, y, d * a, l * a); if (roof) roofSpan = Math.max(roofSpan, 2 * far); if (!roof && plan.floors[level].some((r) => r.kind !== 'stair' && x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h)) slabSpan = Math.max(slabSpan, 2 * far); } }
+    if (level) { const nx = Math.round(W / step), ny = Math.round(H / step), a = W / nx * (H / ny), roof = level === N, d = roof ? styleOf(look).dead : 3 + R.finish, l = roof ? R.roofLive : R.live; for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const x = (i + .5) * W / nx, y = (j + .5) * H / ny, far = put(x, y, d * a, l * a); if (roof) roofSpan = Math.max(roofSpan, 2 * far); if (!roof && plan.floors[level].some((r) => r.kind !== 'stair' && x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h)) slabSpan = Math.max(slabSpan, 2 * far); } }
     if (level < N) { // walls standing on this level
       const h = R.story - .3, seg = (v, at, from, to, q) => { const n = Math.max(1, Math.round((to - from) / .25)); for (let i = 0; i < n; i++) { const t = from + (i + .5) * (to - from) / n; put(v ? at : t, v ? t : at, q * h * (to - from) / n, 0); } }; for (const [v, at, len] of [[true, 0, H], [true, W, H], [false, 0, W], [false, H, W]]) seg(v, at, 0, len, R.outerWall); for (const n of plan.walls.filter((n) => n.floor === level)) seg(n.v, n.at, n.from, n.to, R.innerWall); }
     for (const s of mine) design(s, R, total, warn); beams.push(...mine);

@@ -2,6 +2,8 @@
 
 All from Poly Haven, all CC0: free to use in paid work, no credit needed. https://polyhaven.com/license
 
+- [throw_pillows_01](https://polyhaven.com/a/throw_pillows_01) (model)
+- [planter_box_02](https://polyhaven.com/a/planter_box_02) (model)
 - [modern_arm_chair_01](https://polyhaven.com/a/modern_arm_chair_01) (model)
 - [mid_century_lounge_chair](https://polyhaven.com/a/mid_century_lounge_chair) (model)
 - [modern_coffee_table_01](https://polyhaven.com/a/modern_coffee_table_01) (model)

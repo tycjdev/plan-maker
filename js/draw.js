@@ -3,7 +3,8 @@ import { furnish } from './furniture.js';
 import { movable } from './edit.js';
 import { swing } from './openings.js';
 import { CATALOG } from './pieces.js';
-import { buildable, OPEN, SLEEP } from './plan.js';
+import { OPEN, SLEEP } from './plan.js';
+import { around, buildLine } from './lot.js';
 export const unit = { feet: false };
 export const len = (m) => { if (!unit.feet) return `${m.toFixed(2)}`; const t = Math.round(m * 39.3701); return `${Math.floor(t / 12)}′${t % 12}″`; };
 export const size = (a) => (unit.feet ? `${Math.round(a * 10.7639)} ft²` : `${a.toFixed(a < 10 ? 1 : 0)} m²`);
@@ -51,8 +52,8 @@ export function drawing(plan, floor, { mini = false, bad = [], whole = false, mo
   const splits = (get, end) => [...new Set([0, end, ...get])].sort((a, b) => a - b).filter((x, i, a) => !i || x - a[i - 1] > .35), top = splits(rooms.filter((r) => r.y < .02).map((r) => r.x), W), lft = splits(rooms.filter((r) => r.x < .02).map((r) => r.y), H), ox = Math.min(0, plan.car && floor === 0 ? plan.car.x : 0);
   const mark = (a, b, y, h) => { const m = (a + b) / 2; return h ? `${L(a, y, b, y, 'dim')}${L(a, y - .1, a, y + .1, 'dim')}${L(b, y - .1, b, y + .1, 'dim')}<text class="measure" x="${c(m)}" y="${c(y) - 9}">${len(b - a)}</text>` : `${L(y, a, y, b, 'dim')}${L(y - .1, a, y + .1, a, 'dim')}${L(y - .1, b, y + .1, b, 'dim')}<text class="measure" transform="translate(${c(y) - 9} ${c(m)}) rotate(-90)">${len(b - a)}</text>`; };
   for (let i = 1; i < top.length; i++) s.push(mark(top[i - 1], top[i], -.45, true)); s.push(mark(0, W, -1, true)); for (let i = 1; i < lft.length; i++) s.push(mark(lft[i - 1], lft[i], ox - .45, false)); s.push(mark(0, H, ox - 1, false));
-  const lot = buildable(plan.brief), px = -plan.x, py = -plan.y; let base = '';
-  base += R(px, py, plan.plot.w, plan.plot.h, 'plot') + R(px + lot.x, py + lot.y, lot.w, lot.h, 'line') + `<text class="ground" x="${c(W / 2)}" y="${c(whole ? py + .42 : -1.5)}">Garden</text><text class="ground" x="${c(W * .25)}" y="${c(whole ? py + plan.plot.h - .2 : Math.max(H, plan.car ? plan.car.y + plan.car.h : 0) + 1)}">Street side</text>`;
+  const px = -plan.x, py = -plan.y; let base = '';
+  const ring2 = (p, k) => (p.length ? `<path class="${k}" d="M${p.map((q) => q.map(c).join(' ')).join('L')}Z"/>` : ''); base += ring2(around(plan), 'plot') + ring2(buildLine(plan.brief).map(([x, y]) => [x - plan.x, y - plan.y]), 'line') + `<text class="ground" x="${c(W / 2)}" y="${c(whole ? py + .42 : -1.5)}">Garden</text><text class="ground" x="${c(W * .25)}" y="${c(whole ? py + plan.plot.h - .2 : Math.max(H, plan.car ? plan.car.y + plan.car.h : 0) + 1)}">Street side</text>`;
   const pick = (k, v) => (sel?.k === k && String(sel.id) === String(v) ? ' sel' : ''), room = mode === 'rooms', things = [];
   if (edit && room) { furnish(plan).forEach((i, n) => { if (i.floor === floor) things.push(R(i.x, i.y, i.w, i.h, `thing${pick('item', i.id ?? n + 1)}`, `data-item="${i.id ?? n + 1}" tabindex="0" role="button" aria-label="${CATALOG[i.t]?.[0] ?? i.t}"`)); }); for (const w of plan.windows.filter(at)) things.push(w.v ? R(w.at ? w.at - .26 : -.06, w.pos, .32, w.width, `pane2 v${pick('win', w.key)}`, `data-win="${w.key}" tabindex="0" role="button" aria-label="Window"`) : R(w.pos, w.at ? w.at - .26 : -.06, w.width, .32, `pane2 h${pick('win', w.key)}`, `data-win="${w.key}" tabindex="0" role="button" aria-label="Window"`)); }
   const chosen = sel?.k === 'room' && rooms.find((r) => r.key === sel.id), ring = chosen ? R(chosen.x + .06, chosen.y + .06, chosen.w - .12, chosen.h - .12, 'ring') : '';

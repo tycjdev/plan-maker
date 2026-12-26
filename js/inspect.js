@@ -1,5 +1,6 @@
 // The inspector. It does not know how a plan was made; it only looks at the finished rooms, doors and windows.
 import { NEED, SLEEP, OPEN, buildable, touch } from './plan.js';
+import { clear } from './lot.js';
 import { clash } from './openings.js';
 export const RISE = 2.95, STEPS = 17;
 const area = (r) => r.w * r.h, list = (a) => a.length < 3 ? a.join(' and ') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`;
@@ -9,7 +10,7 @@ export function inspect(plan) {
   const named = (rs) => list([...new Set(rs.map((r) => r.name.toLowerCase()))]), check = (id, must, good, rooms, bad) => rule(id, must, good, rooms.length ? bad(named(rooms)) : '', rooms);
   // it fits
   const lot = buildable(b), eps = .011, inside = (x, y, w, h) => x >= lot.x - eps && y >= lot.y - eps && x + w <= lot.x + lot.w + eps && y + h <= lot.y + lot.h + eps;
-  rule('plot', true, 'The house stands inside the building lines', inside(plan.x, plan.y, plan.w, plan.h) ? '' : 'The house crosses the building lines');
+  rule('plot', true, 'The house stands inside the building lines', (b.lot ? clear(b, plan.x, plan.y, plan.w, plan.h) : inside(plan.x, plan.y, plan.w, plan.h)) ? '' : 'The house crosses the building lines');
   const wrong = plan.floors.some((f) => Math.abs(f.reduce((t, r) => t + area(r), 0) - plan.w * plan.h) > .05 || f.some((r) => r.x < -eps || r.y < -eps || r.x + r.w > plan.w + eps || r.y + r.h > plan.h + eps) || f.some((p, i) => f.slice(i + 1).some((q) => Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x) > .02 && Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y) > .02)));
   rule('walls', true, 'Walls line up, with no gaps and no overlaps', wrong ? 'Some rooms overlap or leave a gap' : '');
   // what was asked for
@@ -19,7 +20,7 @@ export function inspect(plan) {
   // you can get everywhere
   const links = new Map(all.map((r) => [r.key, new Set()])), join = (p, q) => { links.get(p)?.add(q); links.get(q)?.add(p); };
   for (const g of plan.gaps) if (g.to - g.from >= .7) join(g.a.key, g.b.key); for (const d of plan.doors) if (by.has(d.from) && by.has(d.into)) join(d.from, d.into);
-  const st = all.filter((r) => r.kind === 'stair'); if (st.length === 2) join(st[0].key, st[1].key);
+  const st = all.filter((r) => r.kind === 'stair'); for (let i = 1; i < st.length; i++) join(st[i - 1].key, st[i].key);
   const front = plan.doors.find((d) => d.front), walk = (through) => { const seen = new Set(), q = front ? [front.into] : []; while (q.length) { const k = q.pop(); if (seen.has(k)) continue; seen.add(k); if (through(by.get(k))) q.push(...links.get(k)); } return seen; };
   const reach = walk(() => true), fair = walk((r) => OPEN.has(r.kind) || r.kind === 'stair');
   rule('front', true, front?.side === 'street' ? 'The front door faces the street' : 'There is a front door at the side', front ? '' : 'There is no place for a front door');
@@ -34,10 +35,11 @@ export function inspect(plan) {
   check('size', true, 'Every room is big enough to use', all.filter((r) => area(r) < NEED[r.kind][0] - .06 || Math.min(r.w, r.h) < NEED[r.kind][1] - .06 && r.kind !== 'stair'), (x) => `Too small: ${x}`);
   check('shape', false, 'No long, thin rooms', all.filter((r) => (OPEN.has(r.kind) ? r.kind !== 'hall' : true) && r.kind !== 'stair' && Math.max(r.w, r.h) / Math.min(r.w, r.h) > (NEED[r.kind][3] ? 2 : 3.2)), (x) => `Rather long and thin: ${x}`);
   const slept = new Set(plan.beds.map((d) => d.room)); check('bed', true, 'A bed fits in every bedroom, clear of the door', all.filter((r) => SLEEP.has(r.kind) && !slept.has(r.key)), (x) => `No good place for a bed: ${x}`);
-  if (b.floors === 2) {
-    const [p, q] = st, same = p && q && ['x', 'y', 'w', 'h'].every((k) => Math.abs(p[k] - q[k]) < .02), deep = p ? Math.max(p.w, p.h) : 0, need = Math.ceil((STEPS - 1) / 2) * .25 + .95;
+  if (b.floors > 1) {
+    const p = st[0], same = st.length === plan.floors.length && st.every((q, i) => q.floor === i && ['x', 'y', 'w', 'h'].every((k) => Math.abs(p[k] - q[k]) < .02)), deep = p ? Math.max(p.w, p.h) : 0, need = Math.ceil((STEPS - 1) / 2) * .25 + .95;
     rule('stairs', true, `The stairs line up and fit (${STEPS} steps of ${Math.round(RISE / STEPS * 1000) / 10} cm)`, !same ? 'The stairs do not line up between floors' : deep < need ? 'The stairs are too short' : '');
   }
+  if (plan.car && b.lot) rule('carlot', true, 'The carport stands on your own land', clear(b, plan.x + plan.car.x, plan.y + plan.car.y, plan.car.w, plan.car.h, 1.5) ? '' : 'The carport is too close to the edge of the lot');
   if (plan.car) { const c = plan.car, hit = front && front.side === 'street' && c.y >= plan.h - .1 && front.pos < c.x + c.w && front.pos + front.width > c.x; rule('car', true, 'The car fits and does not block the front door', c.w < 2.7 || c.h < 5 || hit ? 'The car blocks the front door' : ''); }
   const pair = plan.doors.flatMap((d, i) => plan.doors.slice(i + 1).filter((q) => clash(d, q, plan)).map((q) => [d, q]))[0], nm = (d) => (d.front ? 'the front door' : `the ${by.get(d.into).name.toLowerCase()} door`); rule('doors', false, 'No door hits another door', pair ? `Two doors hit each other: ${nm(pair[0])} and ${nm(pair[1])}` : '');
   const over = plan.windows.filter((w) => [...plan.windows, ...plan.doors.filter((d) => d.side)].some((o) => o !== w && o.floor === w.floor && o.side === w.side && o.pos < w.pos + w.width + .08 && o.pos + o.width > w.pos - .08)).map((w) => by.get(w.room)); check('overlap', true, 'No window runs into a door or another window', [...new Set(over)], (x) => `A window overlaps another opening: ${x}`);

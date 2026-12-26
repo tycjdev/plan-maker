@@ -30,19 +30,20 @@ def work():
             job.update(state='working', percent=3, text='Blender is starting…')
             flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name == 'nt' else 0
             p = subprocess.Popen([exe, '-b', '--factory-startup', '-Y', '-P', str(HOME / 'render' / 'house.py'), '--', str(src), str(OUT / f'{key}.jpg')], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', creationflags=flags)
-            watch = threading.Timer(900, p.kill); watch.start()
+            watch = threading.Timer(900 + 400 * len(job.get('tour') or []), p.kill); watch.start()
             for row in p.stdout:
                 row = row.rstrip(); tail = (tail + [row])[-60:]
                 if m := re.match(r'STEP (\d+) (.+)', row):
                     job.update(percent=int(m[1]), text=m[2])
-                elif (m := re.search(r'Sample (\d+)/(\d+)', row)) and job['percent'] >= 40:
+                elif (m := re.search(r'Sample (\d+)/(\d+)', row)) and job['percent'] >= 40 and not job.get('tour'):
                     job.update(percent=40 + int(58 * int(m[1]) / int(m[2])), text='Following the light…')
             p.wait(); watch.cancel()
-            if not (OUT / f'{key}.jpg').exists():
+            stops = [i for i in range(len(job.get('tour') or [])) if (OUT / f'{key}-{i}.jpg').exists()]
+            if not (OUT / f'{key}.jpg').exists() and (not stops or len(stops) < len(job['tour'])):
                 raise RuntimeError('Blender could not finish the photo. The report is in render/cache/jobs.')
-            secs = round(time.time() - start); note = {'name': job['name'], 'made': time.strftime('%Y-%m-%d %H:%M'), 'seconds': secs}
+            secs = round(time.time() - start); note = {'name': job['name'], 'made': time.strftime('%Y-%m-%d %H:%M'), 'seconds': secs, **({'tour': job['tour'], 'rooms': job['rooms']} if stops else {})}
             (OUT / f'{key}.json').write_text(json.dumps(note), 'utf-8')
-            job.update(state='done', percent=100, seconds=secs, url=f'render/out/{key}.jpg')
+            job.update(state='done', percent=100, seconds=secs, key=key, name=job['name'], url=f"render/out/{key}{'-0' if stops else ''}.jpg")
             src.unlink(missing_ok=True)
         except Exception as e:
             job.update(state='failed', error=str(e))
@@ -75,11 +76,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not self.ours():
             return self.say(403, {'error': 'Only the app on this PC can use this.'})
         if path == '/api/photos':
-            rows = [{**json.loads(f.read_text('utf-8')), 'url': f'render/out/{f.stem}.jpg'} for f in OUT.glob('*.json') if f.with_suffix('.jpg').exists()]
+            rows = [{**json.loads(f.read_text('utf-8')), 'url': f'render/out/{f.stem}{end}.jpg', 'key': f.stem} for f in OUT.glob('*.json') for end in ('', '-0') if (OUT / f'{f.stem}{end}.jpg').exists()]
             return self.say(200, sorted(rows, key=lambda r: r['made'], reverse=True))
         if m := re.fullmatch(r'/api/photo/([0-9a-f]{12})', path):
             job = jobs.get(m[1]); return self.say(200, job) if job else self.say(404, {'error': 'That photo is not known.'})
-        if any(p.startswith('.') for p in path.split('/')) or re.match(r'/render/(?!out/[0-9a-f]{12}\.jpg$)', path) or path.endswith('.py'):
+        if any(p.startswith('.') for p in path.split('/')) or re.match(r'/render/(?!out/[0-9a-f]{12}(?:-\d{1,2})?\.jpg$)', path) or path.endswith('.py'):
             return self.say(404, {'error': 'Not found.'})
         super().do_GET()
 
@@ -95,12 +96,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.close_connection = True; return self.say(413, {'error': 'The house is too big to send.'})
         try:
             data = json.loads(self.rfile.read(size)); assert isinstance(data['meshes'], list) and all(isinstance(data['cam'][k], (int, float)) for k in ('x', 'y', 'h', 'yaw', 'pitch', 'fov'))
-        except (ValueError, KeyError, TypeError, AssertionError):
+            stops = [{'name': str(t.get('name') or 'Room')[:40], 'out': bool(t.get('out')), 'floor': int(t['floor']), **{k: float(t[k]) for k in ('x', 'y', 'h', 'yaw')}} for t in data.get('tour') or []]; assert len(stops) <= 24
+            rooms = [{'name': str(t.get('name') or '')[:40], 'floor': int(t['floor']), **{k: float(t[k]) for k in 'xywh'}} for t in data['rooms']] if stops else []; data['tour'] = stops
+        except (ValueError, KeyError, TypeError, AttributeError, AssertionError):
             return self.say(400, {'error': 'The house could not be read.'})
         if line.qsize() > 5:
             return self.say(429, {'error': 'Six photos are already waiting. Try again in a moment.'})
         key = uuid.uuid4().hex[:12]; (WORK / f'{key}.json').write_text(json.dumps(data), 'utf-8')
-        jobs[key] = {'state': 'waiting', 'percent': 1, 'text': 'Waiting for the photo before this one…', 'name': str(data.get('name') or 'Photo')[:80]}
+        jobs[key] = {'state': 'waiting', 'percent': 1, 'text': 'Waiting for the photo before this one…', 'name': str(data.get('name') or 'Photo')[:80], 'tour': stops, 'rooms': rooms}
         line.put(key); self.say(200, {'id': key})
 
 

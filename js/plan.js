@@ -1,12 +1,14 @@
 // Makes floor plans. A plan is a set of rectangles that fill the house exactly, so nothing overlaps and no gap is left.
 // Everything is in meters. x runs along the street, y runs from the garden (0) down to the street.
+import { places } from './lot.js';
 export const NEED = { // smallest area, smallest side, what we aim for, needs a window
   living: [13, 3.2, 21, true], dining: [6, 2.3, 9, false], kitchen: [6.5, 2.2, 10, true], master: [11, 3, 14.5, true], bed: [8.6, 2.7, 11, true], parents: [10, 2.9, 13, true], office: [6, 2.2, 8, true],
   bath: [3, 1.5, 4.4, false], ensuite: [3, 1.5, 4.4, false], laundry: [2.4, 1.3, 3.6, false], store: [1.6, 1, 3, false], family: [7, 2.6, 11, true], hall: [0, 1, 0, false], stair: [6, 1.95, 7, false] };
 export const NAMES = { living: 'Living room', dining: 'Dining', kitchen: 'Kitchen', master: 'Main bedroom', bed: 'Bedroom', parents: 'Parents', office: 'Office', bath: 'Bathroom', ensuite: 'Private bath', laundry: 'Laundry', store: 'Storage', family: 'Family room', hall: 'Hall', stair: 'Stairs', carport: 'Carport' };
+const MORE = { family: ['Play room', 'Gym', 'Library', 'Game room', 'TV room', 'Sunroom'], office: ['Study', 'Hobby room', 'Work room', 'Reading room', 'Music room', 'Craft room'] };
 export const SLEEP = new Set(['master', 'bed', 'parents']), OPEN = new Set(['living', 'dining', 'kitchen', 'hall', 'family']);
 export const HALL = 1.15, STAIR = 2.2, E = 1e-6;
-export const BRIEF = { width: 16, depth: 22, floors: 1, beds: 3, baths: 2, parents: false, office: false, bigKitchen: false, closedKitchen: false, car: false, size: 1, setback: { front: 3, back: 2, side: 1.5 } };
+export const BRIEF = { width: 16, depth: 22, floors: 1, beds: 3, baths: 2, parents: false, office: false, bigKitchen: false, closedKitchen: false, car: false, size: 1, lot: null, setback: { front: 3, back: 2, side: 1.5 } };
 
 export function random(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const shuffle = (a, R) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -60,12 +62,15 @@ function shared(out, u, v, w, h, b, R) { const size = b.size;
 
 /** The rooms that need a door on the hall, as slots of a row. */
 function slots(b, floor) {
-  const out = [], two = b.floors === 2, up = floor === 1; let baths = b.baths;
+  const out = [], two = b.floors > 1, up = floor > 0; let baths = b.baths;
   if (!two) {
     out.push({ kind: 'master', id: 'm' }); for (let i = 1; i < b.beds; i++) out.push({ kind: i === 1 && b.parents ? 'parents' : 'bed', id: `b${i}` });
     if (b.office) out.push({ kind: 'office' });
     if (baths >= 2) { out.push({ pair: 'bath', of: 'm' }); baths -= 2; out.push({ kind: 'laundry' }); } else { out.push({ kind: 'bath' }, { kind: 'laundry' }); baths--; }
     while (baths-- > 0) out.push({ kind: 'bath' });
+  } else if (up && b.floors > 2) { // bedrooms spread over the upper floors, the main one at the top
+    const ups = b.floors - 1, n = b.beds - (b.parents ? 1 : 0), here = Array.from({ length: n }, (_, i) => ups - (i % ups)).filter((f) => f === floor).length, top = floor === ups, own = top && baths >= ups + 2; for (let i = 0; i < here; i++) out.push(top && !i ? { kind: 'master', id: 'm' } : { kind: 'bed', id: `b${floor}${i}` });
+    if (own) out.push({ pair: 'bath', of: 'm' }); else out.push({ kind: 'bath' }); const more = baths - ups - 1 - (baths >= ups + 2 ? 1 : 0); for (let i = 0; i < more; i++) if (1 + i % ups === floor) out.push({ kind: 'bath' });
   } else if (up) {
     const n = b.beds - (b.parents ? 1 : 0); out.push({ kind: 'master', id: 'm' }); for (let i = 1; i < n; i++) out.push({ kind: 'bed', id: `b${i}` });
     baths -= 1; if (baths >= 2) { out.push({ pair: 'bath', of: 'm' }); baths -= 2; } else { out.push({ kind: 'bath' }); baths -= 1; }
@@ -121,10 +126,10 @@ const SHAPES = {
     const out = []; shared(out, 0, 0, q, d1 + HALL, b, R); lay(out, near, a, q, 0, d1, 'near'); lay(out, far, c, 0, d1 + HALL, d2, 'far'); out.push({ kind: 'hall', u: q, v: d1, w: L - q, h: HALL });
     return { L, D, floors: [out] };
   },
-  // two floors: living below, bedrooms above, the stairs in the same place on both
+  // two floors or more: living below, bedrooms above, the stairs in the same place on every floor
   stacked(b, R) {
     const z = b.size, d1 = between(R, 2.95, 4.2 * deep(z)), d2 = between(R, 2.75, 4.2 * deep(z)), D = d1 + HALL + d2, st = { kind: 'stair' };
-    const [up, ul] = sides(slots(b, 1), R, d1, d2, z), P0 = (NEED.living[2] + NEED.dining[2] + NEED.kitchen[2] * (b.bigKitchen ? 1.4 : 1)) * z, g = [], above = (ul[0] + STAIR + ul[1]) / 2, list = slots(b, 0); let L, s0;
+    const ups = Array.from({ length: b.floors - 1 }, (_, i) => sides(slots(b, i + 1), R, d1, d2, z)), P0 = (NEED.living[2] + NEED.dining[2] + NEED.kitchen[2] * (b.bigKitchen ? 1.4 : 1)) * z, g = [], above = Math.max(...ups.map(([, l]) => (l[0] + STAIR + l[1]) / 2)), list = slots(b, 0); let L, s0;
     if (R() < .5 || !b.parents && !b.office) { // one row with the stairs and small rooms, the rest is one large open space
       const row = shuffle(list, R); row.splice(R() < .5 ? 0 : row.length, 0, st); const need = row.reduce((t, x) => t + guess(x, d1, z), 0), k = Math.max(2.4, NEED.kitchen[2] * z * (b.bigKitchen ? 1.4 : 1) / d1), left = R() < .5;
       L = Math.max(need + k, above); const T = Math.min(L - k, need * 1.12), w = fit(row, d1, T, z); if (!w || L - T > d1 * 1.9) return null; const u0 = left ? L - T : 0, K = left ? 0 : T, big = d2 + HALL, din = Math.max(2.4, Math.min(L * .4, NEED.dining[2] * z * 1.2 / big));
@@ -135,21 +140,24 @@ const SHAPES = {
       L = Math.max(T + Math.max(3.3, P0 / D * between(R, .85, 1.2)), above); const P = L - T; s0 = P + a.slice(0, low[0].indexOf(st)).reduce((t, x) => t + x, 0);
       shared(g, 0, 0, P, D, b, R); lay(g, low[0], a, P, 0, d1, 'near'); lay(g, low[1], c, P, d1 + HALL, d2, 'far'); g.push({ kind: 'hall', u: P, v: d1, w: T, h: HALL });
     }
-    const s1 = s0 + STAIR;
+    const s1 = s0 + STAIR, floors = [g], many = b.floors > 2;
+    for (const [up] of ups) {
     // the stairs split the row above in two parts
     let best = null;
     for (let cut = 0; cut <= up[0].length && !best; cut++) {
-      const l = up[0].slice(0, cut), r = up[0].slice(cut), fill = (row, w) => fit(row, d1, w, z) ? [row, fit(row, d1, w, z)] : ['store', 'family', 'office', 'office store', 'office family'].map((k) => [...row, ...k.split(' ').map((kind) => ({ kind }))]).map((x) => [x, fit(x, d1, w, z)]).find((x) => x[1]);
+      const l = up[0].slice(0, cut), r = up[0].slice(cut), fill = (row, w) => fit(row, d1, w, z) ? [row, fit(row, d1, w, z)] : (many ? ['store', 'family', 'family store', 'office', 'family family', 'office store', 'office family', 'office family store', 'office family family'] : ['store', 'family', 'office', 'office store', 'office family']).map((k) => [...row, ...k.split(' ').map((kind) => ({ kind }))]).map((x) => [x, fit(x, d1, w, z)]).find((x) => x[1]);
       if (l.at(-1)?.pair && r[0]?.id === 'm' || r[0]?.pair && l.at(-1)?.id === 'm') continue;
       const x = s0 < E && !l.length ? [[], []] : fill(l, s0), y = L - s1 < E && !r.length ? [[], []] : fill(r, L - s1); if (x && y) best = [x, y];
     }
     if (!best) return null;
-    let far = up[1], f = fit(far, d2, L, z); if (!f) for (const kinds of ['store', 'laundry', 'family', 'office family', 'family store', 'office family store']) { const t = [...far, ...kinds.split(' ').map((kind) => ({ kind }))]; if ((f = fit(t, d2, L, z))) { far = t; break; } } if (!f) return null;
+    let far = up[1], f = fit(far, d2, L, z); if (!f) for (const kinds of ['store', 'laundry', 'family', 'office family', 'family store', 'office family store', ...(many ? ['office', 'family family', 'office family family', 'family family store'] : [])]) { const t = [...far, ...kinds.split(' ').map((kind) => ({ kind }))]; if ((f = fit(t, d2, L, z))) { far = t; break; } } if (!f) return null;
     const u = [];
-    lay(u, best[0][0], best[0][1], 0, 0, d1, 'near'); u.push({ kind: 'stair', u: s0, v: 0, w: STAIR, h: d1 }); lay(u, best[1][0], best[1][1], s1, 0, d1, 'near'); lay(u, far, f, 0, d1 + HALL, d2, 'far'); u.push({ kind: 'hall', u: 0, v: d1, w: L, h: HALL });
-    return { L, D, floors: [g, u] };
+    lay(u, best[0][0], best[0][1], 0, 0, d1, 'near'); u.push({ kind: 'stair', u: s0, v: 0, w: STAIR, h: d1 }); lay(u, best[1][0], best[1][1], s1, 0, d1, 'near'); lay(u, far, f, 0, d1 + HALL, d2, 'far'); u.push({ kind: 'hall', u: 0, v: d1, w: L, h: HALL }); floors.push(u);
+    }
+    return { L, D, floors };
   },
 };
+export const FLOOR = (f, n = 2) => (f === 0 ? 'Ground floor' : n === 2 ? 'Upper floor' : ['', '2nd floor', '3rd floor', '4th floor'][f]);
 export const STORY = { end: 'Bedrooms at one end', middle: 'Living in the middle', along: 'Living along one side', stacked: 'Living below, bedrooms above' };
 
 /** Turns the bar the way it should stand on the plot, and rounds to 5 cm so walls meet exactly. */
@@ -185,15 +193,16 @@ export function design(brief, check, o = {}) {
   for (const size of brief.size > 1 ? [1.3, 1.21, 1.1] : [.8, .84, .88]) { const g = search({ ...brief, size }, check, o); if (g.plans.length) return { ...g, less: true }; } return got; // as large, or as small, as works
 }
 function search(brief, check, { seed = 1, tries = 26000, want = 3 } = {}) {
-  const b = { ...BRIEF, ...brief, setback: { ...BRIEF.setback, ...brief.setback } }, R = random(seed), area = buildable(b), found = [];
-  const kinds = b.floors === 2 ? ['stacked'] : ['end', 'middle', 'along'], car = b.car ? [3, 5.4] : [0, 0]; let smallest = null;
+  const b = { ...BRIEF, ...brief, setback: { ...BRIEF.setback, ...brief.setback } }, R = random(seed), lot = b.lot ? places(b) : null, area = lot ? { ...buildable(b), all: lot.area } : buildable(b), room = lot ? { w: lot.area, h: 1 } : area, found = [];
+  const kinds = b.floors > 1 ? ['stacked'] : ['end', 'middle', 'along'], car = b.car ? [3, 5.4] : [0, 0]; let smallest = null;
   for (let i = 0; i < tries; i++) {
     const shape = kinds[i % kinds.length], bar = SHAPES[shape](b, R); if (!bar) continue;
     const turn = R() < .5, h = stand(bar, turn, R() < .5, R() < .5); let spot = 'none';
     const need = [h.w * h.h, h.w, h.h]; if (!smallest || need[0] < smallest[0]) smallest = need;
     if (h.w > area.w + E || h.h > area.h + E) continue;
-    if (b.car) { if (h.w + car[0] <= area.w + E) spot = R() < .5 ? 'left' : 'right'; else if (h.h + car[1] - 1.5 <= area.h + E) spot = 'front'; else continue; }
-    found.push({ ...h, shape, turn, spot, score: taste(h, b, area) + (spot === 'front' ? 3 : 0) });
+    let pos = null; if (lot) { const try3 = b.car ? (R() < .5 ? ['left', 'right', 'front'] : ['right', 'left', 'front']) : ['none']; for (const s of try3) if ((pos = lot.find(h.w, h.h, s))) { spot = s; break; } if (!pos) continue; }
+    else if (b.car) { if (h.w + car[0] <= area.w + E) spot = R() < .5 ? 'left' : 'right'; else if (h.h + car[1] - 1.5 <= area.h + E) spot = 'front'; else continue; }
+    found.push({ ...h, shape, turn, spot, pos, score: taste(h, b, room) + (spot === 'front' ? 3 : 0) });
   }
   found.sort((p, q) => p.score - q.score);
   const out = [], like = (p, q) => { // the same idea twice is not a choice
@@ -209,8 +218,8 @@ function search(brief, check, { seed = 1, tries = 26000, want = 3 } = {}) {
 }
 function finish(h, b) {
   const area = buildable(b), n = {}, floors = h.floors.map((f, i) => f.map((r, k) => ({ ...r, key: `${i}-${k}`, floor: i })));
-  for (const f of floors) for (const r of f) { n[r.kind] = (n[r.kind] ?? 0) + 1; r.name = r.kind === 'family' && n.family > 1 ? 'Play room' : NAMES[r.kind] + (r.kind === 'bed' ? ` ${n.bed + 1}` : ''); }
+  for (const f of floors) for (const r of f) { n[r.kind] = (n[r.kind] ?? 0) + 1; r.name = MORE[r.kind] && n[r.kind] > 1 ? MORE[r.kind][n[r.kind] - 2] ?? `${NAMES[r.kind]} ${n[r.kind]}` : NAMES[r.kind] + (r.kind === 'bed' ? ` ${n.bed + 1}` : ''); }
   const car = h.spot === 'none' ? null : { w: 3, h: 5.4 }, side = h.spot === 'left' || h.spot === 'right', W = h.w + (side ? 3 : 0), x = area.x + (area.w - W) / 2 + (h.spot === 'left' ? 3 : 0), y = h.spot === 'front' ? area.y + area.h + 1.5 - 5.4 - h.h : Math.max(area.y, area.y + area.h - h.h - Math.max(0, (area.h - h.h) * .25));
-  if (car) Object.assign(car, side ? { x: h.spot === 'left' ? -3 : h.w, y: h.h - 5.4 } : { x: 0, y: h.h });
-  return { shape: h.shape, turn: h.turn, w: h.w, h: h.h, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, floors, car, closedKitchen: !!b.closedKitchen, plot: { w: b.width, h: b.depth }, brief: b };
+  const X = h.pos?.x ?? x, Y = h.pos?.y ?? y; if (car) Object.assign(car, side ? { x: h.spot === 'left' ? -3 : h.w, y: h.h - 5.4 } : { x: 0, y: h.h });
+  return { shape: h.shape, turn: h.turn, w: h.w, h: h.h, x: Math.round(X * 100) / 100, y: Math.round(Y * 100) / 100, floors, car, closedKitchen: !!b.closedKitchen, plot: { w: b.width, h: b.depth, ...(b.lot ? { pts: b.lot } : {}) }, brief: b };
 }
