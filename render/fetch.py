@@ -24,7 +24,11 @@ def one(j):
     if hashlib.md5(d).hexdigest() != b['md5']: raise ValueError('damaged file ' + b['url'])
     p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(d); return len(d)
 if __name__ == '__main__':
-    known = {i for t in ('models', 'textures', 'hdris') for i in json.loads((HERE / f'cache/{t}.json').read_text('utf8'))}; want = [('model', i) for i in MODELS] + [('texture', i) for i in TEXTURES] + [('hdri', i) for i in HDRIS]
+    def listing(t): # what the library has, kept in render/cache after the first time
+        p = HERE / f'cache/{t}.json'
+        if not p.exists(): p.parent.mkdir(exist_ok=True); p.write_bytes(get(f'https://api.polyhaven.com/assets?type={t}'))
+        return json.loads(p.read_text('utf8'))
+    known = {i for t in ('models', 'textures', 'hdris') for i in listing(t)}; want = [('model', i) for i in MODELS] + [('texture', i) for i in TEXTURES] + [('hdri', i) for i in HDRIS]
     print('not in the library:', [i for _, i in want if i not in known]); want = [w for w in want if w[1] in known]
     with ThreadPoolExecutor(8) as p: all_ = list(p.map(lambda w: jobs(*w), want))
     size = {i: sum(b['size'] for _, b in j) for i, j in all_}; total = sum(size.values()); print('total MB', total // 1_000_000, {i: s // 1_000_000 for i, s in sorted(size.items(), key=lambda x: -x[1])[:14]})
