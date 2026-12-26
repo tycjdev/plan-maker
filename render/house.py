@@ -11,7 +11,7 @@ D = json.loads(Path(args[0]).read_text('utf-8')); OUT = args[1]; QUICK = '--quic
 LIB = Path(__file__).resolve().parent / 'assets'
 FL, UP, HI = .3, 2.95, 2.7
 OX, OZ = D['origin']; PLOT, HOUSE, CAM = D['plot'], D['house'], D['cam']
-rnd = random.Random(7); TOUR = D.get('tour') or []; OUTSIDE = bool(CAM.get('out')) and not TOUR; STYLE = D.get('style') or {}; LAND = PLOT.get('pts')
+rnd = random.Random(7); TOUR = D.get('tour') or []; OUTSIDE = bool(CAM.get('out')) and not TOUR; STYLE = D.get('style') or {}; LAND = PLOT.get('pts'); VIEW = None if TOUR else CAM.get('view'); CLIP = VIEW and VIEW.get('clip')
 step = lambda n, t: print(f'STEP {n} {t}', flush=True)
 step(6, 'Building the house…')
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -100,7 +100,7 @@ def surface(name, color):
     if name in ('f3', 'd3', 'flclay'): return mat(name, '#bd7f55', .35, tex='floor_tiles_02', size=2., tint=.7, bump=.4, soft=0)
     if name == 'flstone': return mat(name, '#4d5257', .3, tex='floor_tiles_02', size=2.4, tint=.8, bump=.3, soft=0)
     if name.startswith('wet') or name == 'fltile': return mat(name, color if name.startswith('wet') and name != 'wet' else '#dfe3e2', .18, tex='floor_tiles_02', size=2., tint=.75, bump=.3, soft=0)
-    if name in ('d1', 'd2'): return mat(name, '#8a7058' if name == 'd1' else '#8b7a68', .55, tex='wood_floor_deck', size=2., tint=.6, bump=.6)
+    if name in ('d1', 'd2'): return mat(name, '#8a7058' if name == 'd1' else '#8b7a68', .6, tex='wood_floor_deck', size=2., tint=.55, bump=.35, gain=(.25, 1.25))
     if name == 'r1': return mat(name, '#54585c', .85, tex='gravel_concrete', size=2., tint=.4, bump=.5)
     if name == 'r2': return seams(name, '#2f353a')
     if name == 'r3': return tiles(name, '#a8502c')
@@ -118,8 +118,11 @@ def surface(name, color):
     return mat(name, color, .6)
 
 
-def lines(name, color, make, rough, metal=0):
-    m = mat(name, color, rough, metal); N, L = m.node_tree.nodes, m.node_tree.links; b = N['Principled BSDF']; g, s = N.new('ShaderNodeNewGeometry'), N.new('ShaderNodeSeparateXYZ'); L.new(g.outputs['Position'], s.inputs[0]); n = N.new('ShaderNodeBump'); n.inputs['Distance'].default_value = .03; n.inputs['Strength'].default_value = 1; h = make(N, L, s, g); L.new(h, n.inputs['Height']); e = N['Bevel'] if 'Bevel' in N else None; e and L.new(e.outputs[0], n.inputs['Normal']); L.new(n.outputs[0], b.inputs['Normal']); return m
+def lines(name, color, make, rough, metal=0, joint=None):
+    m = mat(name, color, rough, metal); N, L = m.node_tree.nodes, m.node_tree.links; b = N['Principled BSDF']; g, s = N.new('ShaderNodeNewGeometry'), N.new('ShaderNodeSeparateXYZ'); L.new(g.outputs['Position'], s.inputs[0]); n = N.new('ShaderNodeBump'); n.inputs['Distance'].default_value = .03; n.inputs['Strength'].default_value = 1; h = make(N, L, s, g); L.new(h, n.inputs['Height']); e = N['Bevel'] if 'Bevel' in N else None; e and L.new(e.outputs[0], n.inputs['Normal']); L.new(n.outputs[0], b.inputs['Normal'])
+    if joint:  # a thin shadow line beside every seam, so it also reads from the street
+        c = rgb(color); x = N.new('ShaderNodeMix'); x.data_type = 'RGBA'; x.inputs['A'].default_value = c; x.inputs['B'].default_value = tuple(v * .42 for v in c[:3]) + (1,); f = math_(N, L, 'FRACT', math_(N, L, 'MULTIPLY', along(N, L, s, g), 1 / joint[0])); L.new(math_(N, L, 'MULTIPLY', math_(N, L, 'GREATER_THAN', f, joint[1]), math_(N, L, 'LESS_THAN', f, joint[2])), x.inputs['Factor']); L.new(x.outputs['Result'], b.inputs['Base Color'])
+    return m
 
 
 def math_(N, L, op, a, b=None):
@@ -134,7 +137,7 @@ def along(N, L, s, g):
     q = N.new('ShaderNodeSeparateXYZ'); L.new(g.outputs['True Normal'], q.inputs[0]); side = math_(N, L, 'GREATER_THAN', math_(N, L, 'ABSOLUTE', q.outputs['X']), math_(N, L, 'ABSOLUTE', q.outputs['Y'])); x = N.new('ShaderNodeMix'); L.new(side, x.inputs['Factor']); L.new(s.outputs['X'], x.inputs[2]); L.new(s.outputs['Y'], x.inputs[3]); return x.outputs[0]
 
 
-siding = lambda n, c: lines(n, c, lambda N, L, s, g: math_(N, L, 'GREATER_THAN', math_(N, L, 'FRACT', math_(N, L, 'MULTIPLY', along(N, L, s, g), 1 / .3)), .86), .5)
+siding = lambda n, c: lines(n, c, lambda N, L, s, g: math_(N, L, 'GREATER_THAN', math_(N, L, 'FRACT', math_(N, L, 'MULTIPLY', along(N, L, s, g), 1 / .3)), .86), .5, 0, (.3, .83, .87))
 
 
 def masonry(name, color, w, h, gap, vary, rough=.88, roof=False):
@@ -149,7 +152,7 @@ def masonry(name, color, w, h, gap, vary, rough=.88, roof=False):
 
 shingles = lambda n, c: masonry(n, c, .24, .085, .008, .28, .9, True)
 def seams(n, c):
-    long = HOUSE['w'] >= HOUSE['h']; return lines(n, c, lambda N, L, s, g: math_(N, L, 'GREATER_THAN', math_(N, L, 'FRACT', math_(N, L, 'MULTIPLY', s.outputs['X' if long else 'Y'], 1 / .42)), .93), .35, .6)
+    long = HOUSE['w'] >= HOUSE['h']; return lines(n, c, lambda N, L, s, g: math_(N, L, 'GREATER_THAN', math_(N, L, 'FRACT', math_(N, L, 'MULTIPLY', s.outputs['X' if long else 'Y'], 1 / .42)), .93), .4, .5, (.42, .89, .935) if (HOUSE['w'] >= HOUSE['h']) else None)
 def tiles(n, c):
     def make(N, L, s, g):
         x = along(N, L, s, g)
@@ -204,11 +207,11 @@ def model(name, want=None, skip=(), center=False):
             for c in o.bound_box: p = o.matrix_basis @ Vector(c); lo, hi = Vector(map(min, lo, p)), Vector(map(max, hi, p))
     if center: g.instance_offset = ((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, max(lo.z, 0) if lo.z > .05 else 0)
     g['size'] = tuple(hi - lo); 
-    if name.startswith('grass'):  # fresh green instead of late summer
+    if name in ('searsia_lucida',) or name.startswith('grass'):  # fresh green instead of late summer
         for m in {s.material for o in g.objects for s in o.material_slots if s.material}:
             t = m.node_tree
             for slot in [i for n in t.nodes if n.type in ('BSDF_PRINCIPLED', 'GROUP') for i in n.inputs if i.name in ('Base Color', 'Diffuse', 'Diffuse Dead', 'Color') and i.links]:
-                l = slot.links; h = t.nodes.new('ShaderNodeHueSaturation'); h.inputs['Value'].default_value = 1.9; h.inputs['Hue'].default_value = .515; h.inputs['Saturation'].default_value = 1.05; o = l[0].from_socket; t.links.new(o, h.inputs['Color']); t.links.new(h.outputs[0], slot)
+                l = slot.links; h = t.nodes.new('ShaderNodeHueSaturation'); g_ = name.startswith('grass'); h.inputs['Value'].default_value = 2.5 if g_ else .8; h.inputs['Hue'].default_value = .515 if g_ else .55; h.inputs['Saturation'].default_value = 1.05 if g_ else 1.25; o = l[0].from_socket; t.links.new(o, h.inputs['Color']); t.links.new(h.outputs[0], slot)
     groups[key] = g; return g
 
 
@@ -221,8 +224,8 @@ sewn = {}
 def sew(kind, at, m, c, size, tilt=None):
     """A cushion, pillow or blanket from the cloth simulation (cloth.py), made to measure."""
     if not sewn:
-        with bpy.data.libraries.load(str(Path(__file__).resolve().parent / 'soft.blend'), link=False) as (src, dst): dst.objects = list(src.objects)
-        sewn.update({o.name: o.data for o in dst.objects})
+        with bpy.data.libraries.load(str(Path(__file__).resolve().parent / 'soft.blend'), link=False) as (src, dst): kinds = list(src.objects); dst.objects = list(kinds)
+        sewn.update({k: o.data for k, o in zip(kinds, dst.objects)})
     k = f'{kind}{m.name}'
     if k not in sewn: sewn[k] = sewn[kind].copy(); sewn[k].materials.clear(); sewn[k].materials.append(m)
     o = bpy.data.objects.new(kind, sewn[k]); root.objects.link(o); o.matrix_world = at @ T(c) @ (tilt or Matrix()) @ Matrix.Diagonal((*size, 1)); return o
@@ -244,8 +247,8 @@ def frame(i):
     at, a = {'left': ((x, y + h / 2), math.pi / 2), 'right': ((x + w, y + h / 2), -math.pi / 2), 'street': ((x + w / 2, y + h), math.pi)}.get(side, ((x + w / 2, y), 0)); return T(P(*at, z)) @ Rz(a), L, W, -1 if side in ('left', 'street') else 1
 
 
-def cabinet(M, m, x0, x1, d, z0, z1, n, handle='bar', drawers=False):
-    box(M, m, x0, x1, -d + .02, 0, z0, z1, .002); w = (x1 - x0) / n
+def cabinet(M, m, x0, x1, d, z0, z1, n, handle='bar', drawers=False, body=None):
+    box(M, m, x0, x1, -d + .02, 0, z0, body or z1, .002); w = (x1 - x0) / n
     for k in range(n):
         a, b = x0 + k * w + .0015, x0 + (k + 1) * w - .0015; rows = [(z0, z1)] if not (drawers and k % 3 == 1) else [(z0, z0 + (z1 - z0) * .4), (z0 + (z1 - z0) * .4 + .003, z0 + (z1 - z0) * .75), (z0 + (z1 - z0) * .75 + .003, z1)]
         for p, q in rows:
@@ -320,7 +323,7 @@ def item(i):
             for y in (.05, W - .05): box(M, DARK(), x * (L / 2 - .05) - .015, x * (L / 2 - .05) + .015, -y - .015, -y + .015, 0, .715)
         box(M, DARK(), -.3, .3, -.16, -.13, .86, 1.21); box(M, mat('screen', '#07090b', .06, soft=0), -.292, .292, -.162, -.159, .868, 1.202, 0); box(M, DARK(), -.02, .02, -.15, -.12, .745, .9); box(M, DARK(), -.11, .11, -.2, -.06, .745, .755); chair(M @ T((0, -W - .12, 0)) @ Rz(math.pi)); lamp(M, L / 2 - .15, -.14, .745)
     elif t == 'counter':
-        m = mat(f'cab{c or 0}', c or STYLE.get('cab') or '#59706f', .42); cabinet(M, m, -L / 2, L / 2, W - .03, .1, .87, max(1, round(L / .6)), STYLE.get('handle', 'bar'), True); box(M, DARK(), -L / 2, L / 2, -W + .1, 0, 0, .1); box(M, mat('splash', '#e9e8e3', .15, tex='marble_01', size=1.6, tint=.45, bump=0), -L / 2, L / 2, -.012, 0, .91, 1.0)
+        m = mat(f'cab{c or 0}', c or STYLE.get('cab') or '#59706f', .42); cabinet(M, m, -L / 2, L / 2, W - .03, .1, .87, max(1, round(L / .6)), STYLE.get('handle', 'bar'), True, .69 if i['main'] else None); box(M, DARK(), -L / 2, L / 2, -W + .1, 0, 0, .1); box(M, mat('splash', '#e9e8e3', .15, tex='marble_01', size=1.6, tint=.45, bump=0), -L / 2, L / 2, -.012, 0, .91, 1.0)
         if i['main']:
             a, b = sorted((U(L * .3), U(L * .3 + .5))); y0, y1 = -W + .12, -.13; top = STONE(); box(M, top, -L / 2, a, -W, 0, .87, .91, .003); box(M, top, b, L / 2, -W, 0, .87, .91, .003); box(M, top, a, b, -W, y0, .87, .91, .003); box(M, top, a, b, y1, 0, .87, .91, .003); st = STEEL(); box(M, st, a, b, y0, y1, .7, .71); box(M, st, a - .004, a, y0, y1, .7, .9); box(M, st, b, b + .004, y0, y1, .7, .9); box(M, st, a, b, y0 - .004, y0, .7, .9); box(M, st, a, b, y1, y1 + .004, .7, .9)
             x = (a + b) / 2; rod(M, st, (x, -.08, .91), (x, -.08, 1.2), .012); q = [(x, -.08 - .09 + .09 * math.cos(k * math.pi / 10), 1.2 + .09 * math.sin(k * math.pi / 10)) for k in range(11)]
@@ -402,8 +405,8 @@ for r in D['rooms']:  # small lights in the ceiling
 step(22, 'Planting the garden…')
 pw, ph = PLOT['w'], PLOT['h']; hx0, hy0, hx1, hy1 = OX, OZ, OX + HOUSE['w'], OZ + HOUSE['h']
 def ground(name, m, x0, z0, x1, z1, y): return add(name, [(x0, -z1, y), (x1, -z1, y), (x1, -z0, y), (x0, -z0, y)], [(0, 1, 2, 3)], m)
-lawn = mat('lawn', '#4a6428', .95, tex='leafy_grass', size=3., tint=.8, bump=.6, soft=0)
-ground('far', mat('far', '#465a2a', 1, tex='leafy_grass', size=5., tint=.8, soft=0), -120, -120, 120, ph / 2, -.03); ground('far', mats['far'], -120, ph / 2 + 10.4, 120, 140, -.03); 
+lawn = mat('lawn', '#2c4715', .95, tex='leafy_grass', size=3., tint=.8, bump=.6, soft=0)
+ground('far', mat('far', '#34501c', 1, tex='leafy_grass', size=5., tint=.8, soft=0), -120, -120, 120, ph / 2, -.03); ground('far', mats['far'], -120, ph / 2 + 10.4, 120, 140, -.03); 
 LOT = [(x - pw / 2, y - ph / 2) for x, y in LAND] if LAND else None
 def on_lot(x, z):
     if not LOT: return True
@@ -436,7 +439,7 @@ def scatter(name, kids, spots, size):
 
 eye = P(CAM['x'], CAM['y']); half = math.atan(math.tan(math.radians(CAM['fov']) / 2) * 1.6) + .2; look = Vector((-math.sin(CAM['yaw']), math.cos(CAM['yaw'])))
 def seen(x, z, far):
-    if TOUR: return True
+    if TOUR or VIEW: return True
     d = Vector((x - eye.x, -z - eye.y)); return d.length < 1.5 or d.length < far and look.angle(d, 0) < half
 grass = [model('grass_medium_01', rf'geonodes_large_{c}_LOD1$', center=True) for c in 'abc']; spots = []
 for _ in range(int(pw * ph * 170)):
@@ -454,18 +457,24 @@ else:
     for s in (-1, 1):
         for z in [-ph / 2 + 1.1 + i * .3 for i in range(int((ph - 4.5) / .3))]: free(s * (pw / 2 - .45), z, .2) and spots.append((s * (pw / 2 - rnd.uniform(.2, .65)), z, rnd.uniform(.6, .8)))
 scatter('hedge', hedge, spots, 1)
-beds = [(x, hy1 + .45) for x in [hx0 + .5 + i * .42 for i in range(int((hx1 - hx0 - .8) / .42))] if free(x, hy1 + .5, .3)]
+bushes = [(x, hy1 + .5, rnd.uniform(.42, .62)) for x in [hx0 + .5 + i * .85 for i in range(int((hx1 - hx0 - .8) / .85))] if free(x, hy1 + .5, .35)]; scatter('hedge', hedge, bushes, 1)
+beds = [(x, hy1 + .75) for x in [hx0 + .5 + i * .42 for i in range(int((hx1 - hx0 - .8) / .42))] if free(x, hy1 + .75, .3)]
 if beds:
     soil = mat('soil', '#4a3a2c', 1, tex='gravel_concrete', size=1.2, tint=.7, bump=.9, soft=0); run = []
     for x, z in beds:
         if run and x - run[-1] < .5: run.append(x); continue
-        if len(run) > 1: ground('soil', soil, run[0] - .3, hy1 + .02, run[-1] + .3, hy1 + .95, .012)
+        if len(run) > 1: ground('soil', soil, run[0] - .3, hy1 + .02, run[-1] + .3, hy1 + 1.15, .012)
         run = [x]
-    if len(run) > 1: ground('soil', soil, run[0] - .3, hy1 + .02, run[-1] + .3, hy1 + .95, .012)
+    if len(run) > 1: ground('soil', soil, run[0] - .3, hy1 + .02, run[-1] + .3, hy1 + 1.15, .012)
     scatter('flowers', [model('periwinkle_plant', r'0[12]_LOD2$', center=False), model('fern_02', 'fern_02_b$', center=True), model('anthurium_botany_01', '01_c$', center=True)], [(x + rnd.uniform(-.1, .1), z + rnd.uniform(-.12, .25), rnd.uniform(.75, 1.05)) for x, z in beds], 1)
 def tree(kind, x, z, s): put(model(kind, {'tree_small_02': '_geometry_nodes$|02_LOD0$', 'jacaranda_tree': '_geometry_nodes$', 'island_tree_01': '_geometry_nodes$'}[kind], center=True), T((x, -z, 0)) @ Rz(rnd.random() * 6), s)
 trees = [('jacaranda_tree', -pw * .42, -ph / 2 - 7, .5), ('jacaranda_tree', pw * .3, -ph / 2 - 9, .58), ('jacaranda_tree', pw * .02, -ph / 2 - 15, .55), ('island_tree_01', -pw / 2 + 2, -ph / 2 + 2.2, .9), ('tree_small_02', pw / 2 - 2, -ph / 2 + 2.3, 1), ('jacaranda_tree', -pw / 2 - 7, ph * .05, .42), ('jacaranda_tree', pw / 2 + 8, ph * .1, .45), ('jacaranda_tree', -14, ph / 2 + 17, .5), ('jacaranda_tree', 9, ph / 2 + 19, .55)]
 side = 1 if CAM.get('x', 0) < HOUSE['w'] / 2 else -1; trees.append(('tree_small_02', side * (pw / 2 - 2.2), ph / 2 - 2.4, 1.05))
+if VIEW:  # nothing may stand between the camera and the house
+    mid = Vector((OX + HOUSE['w'] / 2, OZ + HOUSE['h'] / 2)); a_ = Vector((eye.x, -eye.y)); d_ = mid - a_
+    def hides(x, z, m):
+        p = Vector((x, z)) - a_; k = max(0, min(1, p.dot(d_) / max(d_.dot(d_), .01))); return k < .97 and (p - d_ * k).length < m + (1 - k) * 1
+    trees = [t for t in trees if not hides(t[1], t[2], 5)]
 for t in trees: (abs(t[1]) > pw / 2 or abs(t[2]) > ph / 2 or free(t[1], t[2], 1)) and tree(*t)
 front = D.get('front')
 if front and not front['v'] and front['at'] > .1:  # a planter, a pot, a mat and lights beside the front door
@@ -474,6 +483,7 @@ if front and not front['v'] and front['at'] > .1:  # a planter, a pot, a mat and
 back = next((d for d in D['openings'] if d.get('glass')), None)
 if back and OZ - -ph / 2 > 2.4: put(model('outdoor_table_chair_set_01'), T(P(back['pos'] + back['width'] / 2, -1.55, FL - .05)) @ Rz(.5))
 for x, z, w, h, a in ((-pw / 2 - 14, -4, 10, 9, '#d9cfbd'), (pw / 2 + 14, -3, 11, 9, '#c9cdc9'), (-8, ph / 2 + 24, 12, 9, '#d5c9b8'), (12, ph / 2 + 25, 11, 9, '#cfd3d2')):  # quiet neighbors
+    if VIEW and hides(x, z, 9): continue
     m = mat('nb' + a, a, .85, tex='painted_plaster_wall', size=3, tint=.7); box(Matrix(), m, x - w / 2, x + w / 2, -z - h / 2, -z + h / 2, 0, 3.2, .01); add('nr', [(x - w / 2 - .5, -z - h / 2 - .5, 3.1), (x + w / 2 + .5, -z - h / 2 - .5, 3.1), (x + w / 2 + .5, -z + h / 2 + .5, 3.1), (x - w / 2 - .5, -z + h / 2 + .5, 3.1), (x - w / 4, -z, 5.6), (x + w / 4, -z, 5.6)], [(0, 1, 5, 4), (2, 3, 4, 5), (1, 2, 5), (3, 0, 4)], mat('nroof', '#5a544e', .8, tex='gravel_concrete', size=2, tint=.4))
     for k in range(3): box(Matrix(), mat('nwin', '#1a232b', .05, soft=0), x - w / 2 + 1 + k * w / 3, x - w / 2 + 2.4 + k * w / 3, -z - h / 2 - .02 if z < ph / 2 else -z + h / 2 - .02, -z - h / 2 + .02 if z < ph / 2 else -z + h / 2 + .02, 1, 2.3, 0)
 
@@ -489,6 +499,17 @@ step(30, 'Setting up the camera…')
 cam = bpy.data.cameras.new('c'); co = bpy.data.objects.new('c', cam); root.objects.link(co); scene.camera = co; cam.sensor_fit = 'VERTICAL'; cam.angle = math.radians(CAM['fov']); cam.clip_start = .03; cam.clip_end = 600
 co.location = P(CAM['x'], CAM['y'], CAM['h'] + (0 if OUTSIDE else FL + CAM['floor'] * UP)); level = not TOUR and abs(CAM['pitch']) < .26; co.rotation_euler = (math.pi / 2 + (0 if level else CAM['pitch']), 0, CAM['yaw'])
 if level: cam.shift_y = math.tan(CAM['pitch']) / (2 * math.tan(math.radians(CAM['fov']) / 2))  # walls stay upright, like with a real architecture lens
+if VIEW:  # exactly the camera of the 3D view
+    e = VIEW['m']; level = False; cam.shift_y = 0; co.matrix_world = Matrix(((e[0], e[4], e[8], e[12]), (-e[2], -e[6], -e[10], -e[14]), (e[1], e[5], e[9], e[13]), (0, 0, 0, 1)))
+if CLIP:  # the house is open: everything behind the cut is invisible, cut walls turn dark
+    walls = {q['name'] for q in D['meshes'] if q['name'] not in ('glass', 'ffmist', 'carglass')} | {n for n in mats if n.startswith(('cab', 'vanity', 'wardrobe'))}; stay = {'lawn', 'far', 'walk', 'road', 'line', 'soil'}
+    for m in list(bpy.data.materials):
+        if not m.node_tree or m.name in stay: continue
+        N, L = m.node_tree.nodes, m.node_tree.links; o = next((n for n in N if n.type == 'OUTPUT_MATERIAL' and n.is_active_output), None)
+        if not o or not o.inputs[0].links: continue
+        top = o.inputs[0].links[0].from_socket; g = N.new('ShaderNodeNewGeometry')
+        if m.name in walls: b, x = N.new('ShaderNodeBsdfDiffuse'), N.new('ShaderNodeMixShader'); b.inputs[0].default_value = rgb('#23272e'); L.new(g.outputs['Backfacing'], x.inputs[0]); L.new(top, x.inputs[1]); L.new(b.outputs[0], x.inputs[2]); top = x.outputs[0]
+        v, c, t, x = N.new('ShaderNodeVectorMath'), N.new('ShaderNodeMath'), N.new('ShaderNodeBsdfTransparent'), N.new('ShaderNodeMixShader'); v.operation = 'DOT_PRODUCT'; v.inputs[1].default_value = (CLIP[0], -CLIP[2], CLIP[1]); L.new(g.outputs['Position'], v.inputs[0]); c.operation = 'LESS_THAN'; c.inputs[1].default_value = -CLIP[3]; L.new(v.outputs['Value'], c.inputs[0]); L.new(c.outputs[0], x.inputs[0]); L.new(top, x.inputs[1]); L.new(t.outputs[0], x.inputs[2]); L.new(x.outputs[0], o.inputs[0])
 R = scene.render; R.engine = 'CYCLES'; C = scene.cycles
 try:
     pr = bpy.context.preferences.addons['cycles'].preferences
@@ -499,14 +520,14 @@ try:
             for d in pr.devices: d.use = d.type == kind
             C.device = 'GPU'; C.denoiser = 'OPTIX' if kind == 'OPTIX' else 'OPENIMAGEDENOISE'; break
 except Exception as e: print('no graphics card:', e)
-C.use_denoising = True; C.denoiser = 'OPENIMAGEDENOISE'; C.denoising_input_passes = 'RGB_ALBEDO_NORMAL'; C.max_bounces = 10; C.diffuse_bounces = 5; C.transparent_max_bounces = 24; C.sample_clamp_indirect = 6; C.caustics_reflective = C.caustics_refractive = False; C.use_adaptive_sampling = True; C.adaptive_threshold = .012; R.use_persistent_data = True
+C.use_denoising = True; C.denoiser = 'OPENIMAGEDENOISE'; C.denoising_input_passes = 'RGB_ALBEDO_NORMAL'; C.max_bounces = 10; C.diffuse_bounces = 5; C.transparent_max_bounces = 64 if CLIP else 24; C.sample_clamp_indirect = 6; C.caustics_reflective = C.caustics_refractive = False; C.use_adaptive_sampling = True; C.adaptive_threshold = .012; R.use_persistent_data = True
 V = scene.view_settings; V.view_transform = 'AgX'; V.look = 'AgX - Medium High Contrast'; I = R.image_settings; V.use_white_balance = not OUTSIDE; V.white_balance_temperature = 5500; W, H = 1920, 1200
 
 def expose(out, wide=False):
     """A small first photo tells how bright the real one must be, like a camera does."""
     tmp = str(Path(OUT).with_suffix('.exr')); R.resolution_x, R.resolution_y = (192, 96) if wide else (192, 120); C.samples = 48; I.file_format = 'OPEN_EXR'; R.filepath = tmp; bpy.ops.render.render(write_still=True)
     q = bpy.data.images.load(tmp); q.colorspace_settings.name = 'Non-Color'; a = array('f', [0]) * len(q.pixels); q.pixels.foreach_get(a); bpy.data.images.remove(q); Path(tmp).unlink(); lum = sorted(.2126 * a[k] + .7152 * a[k + 1] + .0722 * a[k + 2] for k in range(0, len(a), 4))
-    logs = [math.log2(max(v, 1e-4)) for v in lum[len(lum) // 20: -len(lum) // 12]]; mean = 2 ** (sum(logs) / len(logs)); V.exposure = max(-6, min(9, math.log2((.2 if out else .33) / mean))); b2.inputs[1].default_value = max(.05, min(40, (1.7 if out else 6) * 2 ** -V.exposure * .55)); V.use_white_balance = not out; print('light', mean, 'exposure', V.exposure)
+    logs = [math.log2(max(v, 1e-4)) for v in lum[len(lum) // 20: -len(lum) // 12]]; mean = 2 ** (sum(logs) / len(logs)); V.exposure = max(-6, min(9, math.log2((.27 if CLIP else .2 if out else .38) / mean))); b2.inputs[1].default_value = max(.05, min(40, (1.7 if out else 6) * 2 ** -V.exposure * .55)); V.use_white_balance = not out; print('light', mean, 'exposure', V.exposure)
 
 
 def shoot(path, w, h, samples):
@@ -517,5 +538,7 @@ if TOUR:  # one photo all the way around from every stop
     cam.type = 'PANO'; setattr(cam if hasattr(cam, 'panorama_type') else cam.cycles, 'panorama_type', 'EQUIRECTANGULAR'); n = len(TOUR)
     for k, s in enumerate(TOUR):
         step(30 + int(68 * k / n), f"Room {k + 1} of {n}: {s['name']}"); co.location = P(s['x'], s['y'], s['h'] + (0 if s.get('out') else FL + s['floor'] * UP)); co.rotation_euler = (math.pi / 2, 0, s['yaw']); expose(bool(s.get('out')), True); shoot(OUT.replace('.jpg', f'-{k}.jpg'), *((2048, 1024, 48) if QUICK else (6144, 3072, 200)))
-else: step(34, 'Measuring the light…'); expose(OUTSIDE); step(40, 'Following the light…'); shoot(OUT, *((960, 600, 96) if QUICK else (W, H, 640 if D.get('fine') else 256)))
+else:
+    VIEW and (lambda k: globals().update(W=int(1520 * k), H=int(1520 / k)))(max(.6, min(2.2, VIEW['aspect'])) ** .5)
+    step(34, 'Measuring the light…'); expose(OUTSIDE); step(40, 'Following the light…'); shoot(OUT, *((W // 2, H // 2, 96) if QUICK else (W, H, 640 if D.get('fine') else 256)))
 step(99, 'Saving…')
