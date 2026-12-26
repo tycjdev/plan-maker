@@ -4,7 +4,7 @@ const r2 = (x) => Math.round(x * 100) / 100, E = .02;
 export const LOW = { left: true, garden: true }; // walls whose room lies on the side of the larger numbers
 export const low = (o) => !!LOW[o.side];
 /** Is there floor here? */
-export const covers = (plan, f, x, y) => (plan.free ? !!plan.floors[f]?.some((r) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h) : f < plan.floors.length && x > 0 && y > 0 && x < plan.w && y < plan.h);
+export const covers = (plan, f, x, y) => (plan.free ? !!plan.floors[f]?.some((r) => x > r.x - 1e-4 && x < r.x + r.w + 1e-4 && y > r.y - 1e-4 && y < r.y + r.h + 1e-4) : f < plan.floors.length && x > 0 && y > 0 && x < plan.w && y < plan.h);
 const SIDES = (r) => [['left', true, r.x, r.y, r.y + r.h], ['right', true, r.x + r.w, r.y, r.y + r.h], ['garden', false, r.y, r.x, r.x + r.w], ['street', false, r.y + r.h, r.x, r.x + r.w]];
 /** The parts of a room's edge with no other room behind them. Never thinner than 5 cm. */
 export function outerSides(r, plan) {

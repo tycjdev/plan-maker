@@ -7,7 +7,7 @@ const hit = (a, b, m = 0) => a.x < b.x + b.w - .005 + m && b.x < a.x + a.w - .00
 export function pin(plan) { if (!plan.items) plan.items = furnish(plan).map((i, n) => anchor({ ...i, id: n + 1 }, plan.floors[i.floor].find((r) => r.key === i.room))); return plan.items; }
 export function anchor(i, r) { const l = i.x - r.x, k = r.x + r.w - i.x - i.w, t = i.y - r.y, b = r.y + r.h - i.y - i.h; i.ax = l <= k ? ['l', l] : ['r', k]; i.ay = t <= b ? ['t', t] : ['b', b]; return i; }
 export function furnish(plan) {
-  if (plan.items) return sinks(plan.items.flatMap((i) => { const r = plan.floors[i.floor]?.find((q) => q.key === i.room); return r ? [{ ...i, x: i.ax[0] === 'l' ? r.x + i.ax[1] : r.x + r.w - i.ax[1] - i.w, y: i.ay[0] === 't' ? r.y + i.ay[1] : r.y + r.h - i.ay[1] - i.h }] : []; }));
+  if (plan.items) return sinks(plan.items.flatMap((i) => { if (i.room === 'out') return [{ ...i }]; const r = plan.floors[i.floor]?.find((q) => q.key === i.room); return r ? [{ ...i, x: i.ax[0] === 'l' ? r.x + i.ax[1] : r.x + r.w - i.ax[1] - i.w, y: i.ay[0] === 't' ? r.y + i.ay[1] : r.y + r.h - i.ay[1] - i.h }] : []; }));
   const out = [];
   plan.floors.forEach((rooms, floor) => {
     const clear = plan.doors.filter((d) => d.floor === floor).map((d) => { const k = d.glass ? .5 : d.width; return d.v ? { x: d.at - k, y: d.pos, w: 2 * k, h: d.width } : { x: d.pos, y: d.at - k, w: d.width, h: 2 * k }; });

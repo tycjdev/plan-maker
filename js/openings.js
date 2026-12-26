@@ -36,7 +36,7 @@ export function open(plan) {
     const other = (n, r) => (n.a === r ? n.b : n.a), used = [], ring = plan.free ? outline(plan, floor) : null, corner = (n, t) => (ring ? onOutline(ring, n.v, n.at, t) : t < .02 || t > (n.v ? plan.h : plan.w) - .02);
     const put = (n, into, width) => {
       width = Math.min(wide(into.key, other(n, into).key, floor, width), n.to - n.from - .24);
-      const len = n.to - n.from; if (len < width + .2) return false;
+      const len = n.to - n.from; if (len < width + .2 || width < .6) return false; // nobody fits through less
       // near a corner of the room, away from doors that are already on this wall
       const lo = n.from + (corner(n, n.from) ? .27 : .12), hi = n.to - (corner(n, n.to) ? .27 : .12) - width, spots = [lo, hi, (lo + hi) / 2].filter((s) => s >= lo - .01 && s <= hi + .01 && !used.some((u) => u.v === n.v && Math.abs(u.at - n.at) < .05 && s < u.pos + u.width + .1 && s + width > u.pos - .1));
       if (!spots.length) return false;
@@ -96,7 +96,7 @@ function placed(plan, floor, near, { doors, windows, mine, pane }) {
   const room = (k) => plan.floors[floor].find((r) => r.key === k), ring = plan.free ? outline(plan, floor) : null;
   for (const o of plan.own.doors) {
     if (o.floor !== floor || !room(o.into)) continue; const key = `o:${o.id}`;
-    if (o.kind === 'door') { const n = near.filter((n) => [n.a.key, n.b.key].includes(o.into) && [n.a.key, n.b.key].includes(o.from)).sort((p, q) => q.to - q.from - p.to + p.from)[0]; if (!n || isOpen(n.a, n.b, plan)) continue; const c = (t) => (ring && onOutline(ring, n.v, n.at, t) ? .27 : .12), lo = n.from + c(n.from), w = Math.min(o.width, n.to - c(n.to) - lo); if (w < .6) continue; const hi = n.to - c(n.to) - w; doors.push(Object.assign(mine({ key, floor, v: n.v, at: n.at, pos: r2(Math.min(hi, Math.max(lo, o.pos))), width: r2(w), into: o.into, from: o.from, hinge: o.hinge ?? 0 }, lo, hi), o.out ? { out: true } : {})); continue; }
+    if (o.kind === 'door') { const n = near.filter((n) => [n.a.key, n.b.key].includes(o.into) && [n.a.key, n.b.key].includes(o.from)).sort((p, q) => q.to - q.from - p.to + p.from)[0]; if (!n || isOpen(n.a, n.b, plan)) continue; const c = (t) => (ring && onOutline(ring, n.v, n.at, t) ? .27 : .12), lo = n.from + c(n.from), w = Math.min(o.width, n.to - c(n.to) - lo); if (w < .5) continue; const hi = n.to - c(n.to) - w; doors.push(Object.assign(mine({ key, floor, v: n.v, at: n.at, pos: r2(Math.min(hi, Math.max(lo, o.pos))), width: r2(w), into: o.into, from: o.from, hinge: o.hinge ?? 0 }, lo, hi), o.out ? { out: true } : {})); continue; }
     const s = outerSides(room(o.into), plan).filter((s) => s.side === o.side && s.to - s.from >= 1.1).sort((p, q) => gap(p, o) - gap(q, o))[0]; if (!s) continue; const w = r2(Math.min(o.width, s.to - s.from - .5)), lo = s.from + .25, hi = s.to - .25 - w, d = { key, floor, v: s.v, at: s.at, pos: r2(Math.min(hi, Math.max(lo, o.pos))), width: w, into: o.into, side: s.side, lo: r2(lo), hi: r2(hi) };
     doors.push(o.kind === 'front' ? { ...d, from: 'out', front: true, hinge: o.hinge ?? 0, ...(o.out ? { out: true } : {}) } : { ...d, from: s.side, glass: true, ...(o.kind === 'gate' ? { gate: true, sill: 0, top: 2.25 } : {}) });
   }

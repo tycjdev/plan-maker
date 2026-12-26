@@ -12,6 +12,7 @@ export function movable(plan, floor) {
         const first = left.values().next().value, group = [first]; left.delete(first);
         for (let i = 0; i < group.length; i++) for (const e of [...left]) if (e.end !== group[i].end && Math.min(e.to, group[i].to) - Math.max(e.from, group[i].from) > .05) { group.push(e); left.delete(e); }
         const lo = Math.max(...group.filter((g) => g.end === 1).map((g) => g.r[p] + .9)), hi = Math.min(...group.filter((g) => g.end === 0).map((g) => g.r[p] + g.r[s] - .9));
+        if (!Number.isFinite(lo) || !Number.isFinite(hi)) continue; // an outer wall of a house of any shape
         out.push({ v, at, from: Math.min(...group.map((g) => g.from)), to: Math.max(...group.map((g) => g.to)), group, lo, hi, locked: group.some((g) => g.r.kind === 'stair'), names: [...new Set(group.map((g) => g.r.name))] });
       }
     }
