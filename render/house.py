@@ -589,6 +589,6 @@ if TOUR:  # one photo all the way around from every stop
     for k, s in enumerate(TOUR):
         step(30 + int(68 * k / n), f"Room {k + 1} of {n}: {s['name']}"); co.location = P(s['x'], s['y'], s['h'] + (0 if s.get('out') else FL + s['floor'] * UP)); co.rotation_euler = (math.pi / 2, 0, s['yaw']); expose(bool(s.get('out')), True); shoot(OUT.replace('.jpg', f'-{k}.jpg'), *((2048, 1024, 48) if QUICK else (6144, 3072, 96)))
 else:
-    VIEW and (lambda k: globals().update(W=int(1520 * k), H=int(1520 / k)))(max(.6, min(2.2, VIEW['aspect'])) ** .5)
+    SHAPE = 0 if TOUR else (VIEW or CAM).get('aspect'); SHAPE and (lambda k: globals().update(W=int(1520 * k), H=int(1520 / k)))(max(.6, min(2.2, SHAPE)) ** .5)
     step(34, 'Measuring the light…'); expose(OUTSIDE); step(40, 'Following the light…'); shoot(OUT, *((W // 2, H // 2, 96) if QUICK else (W, H, 640 if D.get('fine') else 256)))
 step(99, 'Saving…')
