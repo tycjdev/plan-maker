@@ -1,7 +1,7 @@
 // Doors, windows, walls and beds for a plan. Works from the rooms alone, so it can run again after a wall has been moved.
 import { NEED, OPEN, SLEEP, touch } from './plan.js';
 import { gates } from './cars.js';
-import { outerSides, outline, onOutline } from './outline.js';
+import { outerSides, outline, onOutline, margins } from './outline.js';
 const r2 = (x) => Math.round(x * 100) / 100;
 export const pair = (a, b) => [a, b].sort().join('|');
 export const isOpen = (a, b, plan) => plan.join?.[pair(a.key, b.key)] ? plan.join[pair(a.key, b.key)] === 'open' : OPEN.has(a.kind) && OPEN.has(b.kind) && !(plan.closedKitchen && (a.kind === 'kitchen' || b.kind === 'kitchen'));
@@ -97,7 +97,7 @@ function placed(plan, floor, near, { doors, windows, mine, pane }) {
   for (const o of plan.own.doors) {
     if (o.floor !== floor || !room(o.into)) continue; const key = `o:${o.id}`;
     if (o.kind === 'door') { const n = near.filter((n) => [n.a.key, n.b.key].includes(o.into) && [n.a.key, n.b.key].includes(o.from)).sort((p, q) => q.to - q.from - p.to + p.from)[0]; if (!n || isOpen(n.a, n.b, plan)) continue; const c = (t) => (ring && onOutline(ring, n.v, n.at, t) ? .27 : .12), lo = n.from + c(n.from), w = Math.min(o.width, n.to - c(n.to) - lo); if (w < .5) continue; const hi = n.to - c(n.to) - w; doors.push(Object.assign(mine({ key, floor, v: n.v, at: n.at, pos: r2(Math.min(hi, Math.max(lo, o.pos))), width: r2(w), into: o.into, from: o.from, hinge: o.hinge ?? 0 }, lo, hi), o.out ? { out: true } : {})); continue; }
-    const s = outerSides(room(o.into), plan).filter((s) => s.side === o.side && s.to - s.from >= 1.1).sort((p, q) => gap(p, o) - gap(q, o))[0]; if (!s) continue; const w = r2(Math.min(o.width, s.to - s.from - .5)), lo = s.from + .25, hi = s.to - .25 - w, d = { key, floor, v: s.v, at: s.at, pos: r2(Math.min(hi, Math.max(lo, o.pos))), width: w, into: o.into, side: s.side, lo: r2(lo), hi: r2(hi) };
+    const s = outerSides(room(o.into), plan).filter((s) => s.side === o.side && s.to - s.from >= 1.1).sort((p, q) => gap(p, o) - gap(q, o))[0]; if (!s) continue; const [m0, m1] = margins(s, ring ?? outline(plan, floor)), w = r2(Math.min(o.width, s.to - s.from - m0 - m1)), lo = s.from + m0, hi = s.to - m1 - w, d = { key, floor, v: s.v, at: s.at, pos: r2(Math.min(hi, Math.max(lo, o.pos))), width: w, into: o.into, side: s.side, lo: r2(lo), hi: r2(hi) };
     doors.push(o.kind === 'front' ? { ...d, from: 'out', front: true, hinge: o.hinge ?? 0, ...(o.out ? { out: true } : {}) } : { ...d, from: s.side, glass: true, ...(o.kind === 'gate' ? { gate: true, sill: 0, top: 2.25 } : {}) });
   }
   for (const o of plan.own.windows) { const r = o.floor === floor && room(o.room); if (!r) continue; const s = outerSides(r, plan).filter((s) => s.side === o.side && s.to - s.from >= .8).sort((p, q) => gap(p, o) - gap(q, o))[0]; if (s) pane({ key: `o:${o.id}`, floor, v: s.v, at: s.at, pos: o.pos, width: o.width, room: o.room, side: o.side, sill: o.sill, top: o.top }, s); }

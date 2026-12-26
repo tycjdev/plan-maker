@@ -25,6 +25,8 @@ export function outline(plan, f) {
 }
 /** Does an inside wall end on an outer wall here? */
 export const onOutline = (walls, v, at, t) => walls.some((s) => s.v !== v && Math.abs(s.at - t) < E && at > s.from - E && at < s.to + E);
+/** How much wall must stay on both sides of an opening: more at a corner of the house, little where only an inside wall ends. */
+export const margins = (s, walls) => { const w = walls.find((o) => o.side === s.side && Math.abs(o.at - s.at) < E && s.from > o.from - E && s.to < o.to + E); return [!w || Math.abs(w.from - s.from) < E ? .25 : .08, !w || Math.abs(w.to - s.to) < E ? .25 : .08]; };
 /** Where an inside wall starts and stops: it meets the inner face of an outer wall, and closes the corner with another inside wall. */
 export const trimWall = (n, walls, close = .05) => [onOutline(walls, n.v, n.at, n.from) ? n.from + .2 : n.from - close, onOutline(walls, n.v, n.at, n.to) ? n.to - .2 : n.to + close];
 /** How far a floor stays inside the edge of a room, so it never shows through an outer wall. */
